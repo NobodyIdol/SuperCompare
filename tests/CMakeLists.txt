@@ -1,0 +1,23 @@
+include(FetchContent)
+
+# Catch2 is a development-only dependency: it never ships, so it needs no entry
+# in THIRD_PARTY_NOTICES.md and does not go through vcpkg.
+FetchContent_Declare(
+  Catch2
+  GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+  GIT_TAG        v3.7.1
+  GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(Catch2)
+
+add_executable(supercompare_tests
+  unit/version_test.cpp
+)
+
+target_link_libraries(supercompare_tests
+  PRIVATE SuperCompare::core Catch2::Catch2WithMain
+)
+
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+include(Catch)
+catch_discover_tests(supercompare_tests)

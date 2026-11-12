@@ -1,0 +1,51 @@
+# ---- Build output ----
+build/
+out/
+cmake-build-*/
+CMakeCache.txt
+CMakeUserPresets.json
+compile_commands.json
+
+# ---- vcpkg ----
+vcpkg_installed/
+
+# ---- Qt ----
+*.user
+*.autosave
+.qmake.stash
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+.qmlc/
+
+# ---- Visual Studio / IDEs ----
+.vs/
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ---- Python tooling (aqtinstall, helper scripts) ----
+.venv/
+__pycache__/
+*.pyc
+
+### Windows
+# Windows thumbnail cache files
+Thumbs.db
+
+# Folder config file
+[Dd]esktop.ini
+
+# Recycle Bin used on file shares
+$RECYCLE.BIN/
+
+# Windows shortcuts
+*.lnk
+
+# ---- macOS ----
+.DS_Store
+
+# ---- Test scratch ----
+tests/tmp/

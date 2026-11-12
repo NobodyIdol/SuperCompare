@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| 版本 | 0.1（草案） |
+| 版本 | 0.2 |
 | 日期 | 2026-11-12 |
-| 状态 | 待评审 |
+| 状态 | 技术方向已确认，M0 进行中 |
 | 作者 | 江忠毅 |
 
 ---
@@ -34,15 +34,17 @@
 
 ---
 
-## 2. 关键假设（需要确认）
+## 2. 已确认的决策
 
-| # | 假设 | 若不成立的影响 |
+| # | 决策 | 影响 |
 |---|---|---|
-| A1 | 主力语言 **C++20**，UI 用 **Qt 6.8 LTS** | 若你更熟 Python，走 PySide6 方案，架构不变但性能与打包策略要改（见 §3.4） |
-| A2 | 平台优先级 **Windows > macOS > Linux** | 若 Linux 优先，需重新评估安装包与字体策略 |
-| A3 | 单文件最大 **2 GB**、表格最大 **100 万行 × 50 列** | 若经常处理 GB 级 CSV，索引/懒加载设计必须前置到 M1 |
-| A4 | 一次对比的目录规模 **≤ 100 万文件** | 超过则必须先落 SQLite 索引，内存树会吃光 |
-| A5 | 个人开发，节奏按里程碑推进 | 团队协作则需补代码规范与 CI 门禁 |
+| **D1** | 主力语言 **C++20**，UI 用 **Qt 6.8 LTS** | 引擎与 UI 同语言，性能、内存、打包都可控 |
+| **D2** | **支持旧格式 `.xls`** | 引入 libxls（BSD-2），见 §7.7 |
+| **D3** | **没有闭源商业版计划** | 保持 Apache-2.0 单一授权；Qt **动态链接**即满足 LGPL-3.0，无需购买商业许可；贡献者走 DCO，不需要 CLA |
+| **D4** | 平台优先级 **Windows > macOS > Linux** | 先做 Windows 体验，CI 三平台跑通保证不退化 |
+| **D5** | 规模上限：单文件 2 GB、表格 100 万行 × 50 列、单次目录 100 万文件 | 决定"索引 + 懒加载"必须从第一版就做（§5、§7.4） |
+
+> D3 的实际价值：不用为"以后可能要闭源"预留静态链接方案，也不用维护 CLA 流程。代价写在 CONTRIBUTING 里——所有对外贡献永久保持 Apache-2.0。
 
 ---
 
@@ -65,7 +67,7 @@
 
 理由：这个产品的价值 80% 在**对比结果的呈现精度**（逐字符高亮、双栏同步、单元格级标注），而不是转场动画。QML 能做得很漂亮，但 diff 视图最后仍要落到 C++ 自绘层，等于两套技术栈都要付成本。QSS 完全能满足"现代感"——真正决定观感的是间距节奏、字体层级、状态色，这些是**设计和令牌**问题，不是渲染引擎问题。
 
-> 架构上把 UI 层隔离干净（§4），将来若要换 QML 外壳，只换 `src/ui/`，`core` 不动。这条作为 **ADR-001** 记录下来。
+> **ADR-001**：UI 用 Qt Widgets，且 `core` 完全不依赖 Qt。将来要换 QML 或 Web 外壳，只换 `src/ui/`。
 
 ### 3.2 核心：纯 C++20，**不依赖 Qt**
 
@@ -77,26 +79,29 @@
 
 ### 3.3 构建与依赖
 
-- **CMake ≥ 3.24** + **vcpkg manifest**（`vcpkg.json`），依赖版本锁定在仓库里。
-- 编译器：MSVC 2022 / Clang 17 / GCC 13。
-- CI：GitHub Actions，三平台矩阵，跑单测 + 基准回归。
+- **CMake ≥ 3.24**，C++20，MSVC 2022 / Clang 17 / GCC 13。
+- 第三方依赖用 **vcpkg manifest**（`vcpkg.json`）锁版本；**Qt 例外**——用官方安装器或 `aqtinstall`，不走 vcpkg（vcpkg 从源码编译 Qt 的代价过高）。
+- 测试框架（Catch2）走 **FetchContent**：只用于开发，不进分发物，因此也不需要 vcpkg 就能跑单测。
+- CI：GitHub Actions 三平台矩阵，先只构建 `core` + `cli` + 测试（UI 需要 Qt，放到 M1 再接）。
 
 ### 3.4 依赖清单（已核对许可证）
 
 | 依赖 | 用途 | 许可证 | 备注 |
 |---|---|---|---|
-| Qt 6.8 LTS（Widgets、Core、Gui） | UI 框架 | LGPL-3.0 / 商业 | **动态链接**即可闭源分发；静态链接必须买商业许可（见 §12.1） |
+| Qt 6.8 LTS（Widgets、Core、Gui） | UI 框架 | LGPL-3.0 | **动态链接**；无商业版计划，不需商业许可（§12） |
 | QXlsx 1.5.x | 读写 .xlsx | **MIT** ✅ | 大文件内存偏高，作为 v1 后端 |
 | OpenXLSX 0.3.x | .xlsx 备选后端 | **BSD-3-Clause** ✅ | 需要流式解析时切换（§7.2） |
+| **libxls 1.6.x** | 读 .xls（BIFF5/BIFF8） | **BSD-2-Clause** ✅ | 见 §7.7 |
 | pugixml | 直接解析 sheet XML | MIT ✅ | 流式后端备用 |
 | minizip-ng | 解 .xlsx 容器（zip） | zlib ✅ | |
 | xxHash (XXH3) | 文件/行内容指纹 | BSD-2-Clause ✅ | 比 CRC32 快一个量级 |
 | BLAKE3（可选） | 需要抗碰撞时 | CC0-1.0 / Apache-2.0 ✅ | v1 可不上 |
-| utf8proc 或 ICU | Unicode 归一化（NFKC）、全半角 | MIT / Unicode ✅ | 归一化对表格列名匹配很关键 |
-| Catch2 v3 | 单元测试 | BSL-1.0 ✅ | |
+| utf8proc 或 ICU | Unicode 归一化（NFKC）、全半角 | MIT / Unicode ✅ | 对表格列名匹配很关键 |
+| Catch2 v3 | 单元测试 | BSL-1.0 ✅ | FetchContent，不分发 |
 | SQLite（M2 可选） | 扫描结果缓存 | Public Domain ✅ | |
+| LibreOffice（**可选外部进程**） | `.ods`/`.xlsb`/疑难文件转换 | MPL-2.0 ✅ | **不打包**，只调用用户已装的 `soffice` |
 
-> 许可证全部在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 白名单内，无 copyleft 传染风险。
+> 全部在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 白名单内，无 copyleft 传染风险。引入代码时按该文件的规则登记。
 
 ---
 
@@ -113,7 +118,7 @@
 │                                                            │
 │  fs/      扫描 · 指纹 · 路径规范化                          │
 │  text/    编码探测 · 行切分 · Myers/Patience diff           │
-│  table/   CSV/XLSX 读取 · 列对齐 · 行对齐 · 单元格 diff      │
+│  table/   CSV/XLSX/XLS 读取 · 列对齐 · 行对齐 · 单元格 diff  │
 │  model/   Session · Report · 差异汇总                       │
 └───────────────────────┬──────────────────────────────────┘
                         │
@@ -127,13 +132,14 @@
 ```
 SuperCompare/
 ├─ CMakeLists.txt
-├─ vcpkg.json
 ├─ src/
 │  ├─ core/
-│  │  ├─ fs/{scan, fingerprint, path_rules, file_ops}
-│  │  ├─ text/{encoding, line_index, diff_myers, diff_patience}
-│  │  ├─ table/{csv_reader, xlsx_reader, column_align, row_align, cell_diff}
-│  │  └─ model/{session, report, summary}
+│  │  ├─ include/supercompare/   ← 公开头文件
+│  │  ├─ src/fs/{scan, fingerprint, path_rules, file_ops}
+│  │  ├─ src/text/{encoding, line_index, diff_myers, diff_patience}
+│  │  ├─ src/table/{csv_reader, xlsx_reader, xls_reader, column_align,
+│  │  │             row_align, cell_diff}
+│  │  └─ src/model/{session, report, summary}
 │  ├─ ui/
 │  │  ├─ app/       main.cpp, MainWindow
 │  │  ├─ views/     FolderCompareView, TableDiffView, TextDiffView
@@ -141,6 +147,7 @@ SuperCompare/
 │  │  └─ theme/     tokens.h, dark.qss, light.qss
 │  └─ cli/          main.cpp
 ├─ tests/{unit, integration, fixtures}
+├─ scripts/         setup-dev.ps1 等
 ├─ docs/{DESIGN.md, adr/}
 └─ third-party/
 ```
@@ -196,7 +203,7 @@ public:
 
 ```cpp
 // ---- table ----
-class IWorkbookReader {              // QXlsx 后端 / 流式后端都实现它
+class IWorkbookReader {              // QXlsx 后端 / 流式后端 / libxls 后端
 public:
   virtual ~IWorkbookReader() = default;
   virtual std::vector<SheetInfo> sheets() const = 0;
@@ -283,8 +290,8 @@ struct TableDiff {
 |---|---|---|
 | `.csv` / `.tsv` / `.txt` 分隔符 | ✅ | 自研解析器（RFC 4180 + 嗅探） |
 | `.xlsx` | ✅ | QXlsx |
-| `.xls`（Excel 97-2003 二进制） | ⬜ M4 | 调 LibreOffice headless 转 xlsx，或不做 |
-| `.ods` | ⬜ 不做 | 市场占比低 |
+| **`.xls`（Excel 97-2003 二进制）** | ✅ M4 | libxls（BSD-2），见 §7.7 |
+| `.ods` / `.xlsb` | ⬜ 可选 | 调用户已装的 LibreOffice，不打包 |
 | 剪贴板粘贴表格 | ✅ M3 | 直接进 `SheetCursor` 内存实现 |
 
 ### 7.2 读取层：编码与格式的坑
@@ -352,6 +359,27 @@ struct TableDiff {
 - 单元格级：背景高亮 + 字符级差异下划线。
 - 顶部汇总条：`12 行新增 · 3 行删除 · 45 行修改（共 87 个单元格）`，点击可过滤。
 - 导出：HTML（带配色）/ CSV（仅差异清单：行号、列名、左值、右值）。
+
+### 7.7 `.xls`（BIFF）支持路径
+
+`.xls` 不是 zip，而是 **CFB（OLE2 复合文档）容器 + BIFF 记录流**，和 `.xlsx` 是两套完全不同的格式。
+
+| 方案 | 成本 | 结论 |
+|---|---|---|
+| **libxls（BSD-2）** | 低，几天接通 | ✅ 采用 |
+| 自研 CFB + BIFF8 解析 | 2–4 周 | ❌ v1 不做，但 `IWorkbookReader` 留好替换点 |
+| 依赖 LibreOffice 转换 | 安装包 +300 MB | ⚠️ 只作为**可选**兜底，不打包 |
+
+接入要点：
+
+- libxls 的 API 偏"格式化后的字符串"，**类型信息会丢**。适配层要按 `xlsCell` 的记录类型还原 `CellValue`：`NUMBER`/`RK`/`MULRK` → 数值，`LABELSST`/`SST` → 文本，`FORMULA` → 公式 + 缓存值，`BOOLERR` → 布尔。凡是不能可靠还原的，标记为 `Text` 并在 UI 上注明"该单元格按文本比较"。
+- **日期**：`.xls` 里是 serial + XF 指向的格式串。先支持常见格式子集（`yyyy-mm-dd`、`m/d/yy`、`[$-804]…`），其余按 serial 数值比较。
+- **BIFF5（Excel 5/95）** 的字符串是**本机代码页（中文即 GB18030）**，不是 UTF-16。libxls 依赖 iconv，Windows 上要显式处理，否则中文全是乱码。这是 `.xls` 最容易翻车的点，**必须进测试用例**。
+- **加密文件**（RC4/XOR 混淆）不支持，给出明确错误："该文件已加密，请先在 Excel 中另存为不加密的 .xlsx"。
+- 上限：`.xls` 本身是 **65,536 行 × 256 列**，这是格式限制不是我们的。
+- 不保证还原：合并单元格、条件格式、图表、批注。对比只关心**值**，但要在 UI 说明。
+
+> **ADR-002**：`.xls` 用 libxls，不自研 BIFF 解析器。理由：BSD-2 许可干净、覆盖绝大多数真实文件、把首版时间从数周压到数天；代价是类型需适配层还原、大文件性能一般。若关键文件解析失败，再用自研解析器替换该后端——`IWorkbookReader` 保证替换成本可控。
 
 ---
 
@@ -424,11 +452,11 @@ struct TableDiff {
 
 | 阶段 | 内容 | 验收标准 |
 |---|---|---|
-| **M0**（1–2 周） | 工程骨架、主题系统、文件夹扫描 + 树视图、快速比较（L0–L2） | 10 万文件 < 2 s，UI 全程可交互；状态色正确 |
+| **M0**（1–2 周） | 工程骨架（CMake + CI + 单测）、主题系统、文件夹扫描 + 树视图、快速比较（L0–L2） | 10 万文件 < 2 s，UI 全程可交互；状态色正确 |
 | **M1** | 内容哈希、复制/同步、过滤器、会话、CLI 雏形 | `sc --left A --right B --exit-code` 可用于 CI；复制有 dry-run |
 | **M2** | 文本 diff 视图（Myers/Patience）、逐字符高亮、下一处差异跳转 | 100 MB 文本 1 s 内出首屏，滚动 60 fps |
 | **M3** | CSV/XLSX 解析、列对齐、行对齐、单元格 diff、表格视图、报告导出 | 10 万行 × 20 列对比 < 3 s；列乱序不误报；内存 < 800 MB |
-| **M4** | 大文件流式后端、`.xls`、安装包、About 页显示 LICENSE/NOTICE | 安装包内含 `LICENSE`/`NOTICE`/`THIRD_PARTY_NOTICES.md` |
+| **M4** | `.xls`（libxls）、大文件流式后端、安装包、About 页显示 LICENSE/NOTICE | 安装包内含 `LICENSE`/`NOTICE`/`THIRD_PARTY_NOTICES.md`；`.xls` 中文样本正确解析 |
 
 ---
 
@@ -436,8 +464,9 @@ struct TableDiff {
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| **Qt LGPL-3.0 合规** | 若静态链接，闭源分发即违约 | 一律**动态链接**，安装包附带 LGPL 文本与 Qt 源码获取方式；不修改 Qt 源码。若将来要单文件免安装，需评估商业许可 |
-| xlsx 内存爆炸 | 10 万行以上 OOM | `IWorkbookReader` 抽象 + SAX 流式后端（M4 前置条件） |
+| **Qt LGPL-3.0 合规** | 静态链接会堵死未来的分发方式 | 一律**动态链接**，附带 LGPL 文本与 Qt 源码获取方式；不修改 Qt 源码 |
+| xlsx 内存爆炸 | 10 万行以上 OOM | `IWorkbookReader` 抽象 + SAX 流式后端 |
+| `.xls` 编码/类型解析翻车 | 中文乱码、类型误判 | libxls + 适配层；BIFF5 走 GB18030 兜底；用真实样本做回归 |
 | 编码误判 | 中文 CSV 全乱码 | 只走 BOM → UTF-8 → GB18030 三步，UI 提供手动覆盖 |
 | 大目录扫描被 UI 拖慢 | 首屏卡死 | 批量推送 + 增量填充；禁止逐文件发信号 |
 | Windows 长路径/权限 | 扫描中断 | `\\?\` 前缀；单条错误记 `Error` 不中断整体 |
@@ -445,10 +474,17 @@ struct TableDiff {
 
 ---
 
-## 12. 待确认
+## 12. 决策记录
 
-1. **语言**：C++20/Qt 还是你更想用 Python/PySide6？后者上手快，但 100 万行解析与打包（Nuitka）会明显吃力。
-2. **`.xls` 旧格式**是否必须支持？（决定要不要引入 LibreOffice 依赖）
-3. 是否接受**只读对比 + 复制**，不在视图内直接编辑？
-4. 有没有**商业闭源版**计划？（影响 Qt 是否允许静态链接、以及是否需要 CLA）
-5. 平台优先级确认：Windows 先做，macOS/Linux 同期还是延后？
+| 编号 | 决策 | 日期 |
+|---|---|---|
+| D1 | C++20 + Qt 6.8 LTS（Widgets） | 2026-11-12 |
+| D2 | 支持 `.xls`，走 libxls | 2026-11-12 |
+| D3 | 无闭源商业版 → Apache-2.0 单一授权、DCO、Qt 动态链接 | 2026-11-12 |
+| ADR-001 | UI 用 Widgets，`core` 零 Qt 依赖 | 2026-11-12 |
+| ADR-002 | `.xls` 用 libxls，不自研 BIFF 解析器 | 2026-11-12 |
+
+### 遗留问题
+
+1. 是否接受**只读对比 + 复制**（不在视图内直接编辑）？v1 按"接受"设计。
+2. macOS / Linux 是 M4 同期出包，还是 Windows 稳定后再扩？v1 按"Windows 稳定后"设计，CI 仍保证三平台可编译。
