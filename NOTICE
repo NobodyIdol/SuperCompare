@@ -1,0 +1,40 @@
+SuperCompare
+Copyright 2026 江忠毅 (Jiang Zhongyi)
+
+This product is licensed under the Apache License, Version 2.0.
+A copy of the license is provided in the LICENSE file.
+
+
+Third-party components
+======================
+
+As of this commit, SuperCompare contains no third-party source code, assets or
+generated files.
+
+Before any third-party code, asset, dataset or generated file is merged, it MUST
+be recorded in THIRD_PARTY_NOTICES.md. If that component ships its own NOTICE
+file, the attribution text it requires MUST be reproduced verbatim in the
+"Additional attributions" section below. This is required by Apache License 2.0,
+Section 4(d), for any Derivative Work that we distribute.
+
+
+Additional attributions
+=======================
+
+(none yet)
+
+
+Trademarks
+==========
+
+"Apache", "Apache License" and the Apache feather logo are trademarks of the
+Apache Software Foundation. SuperCompare is distributed under the Apache
+License 2.0 but is not an Apache Software Foundation project, and is not
+endorsed by, sponsored by, or affiliated with the ASF. The Apache name and logo
+are not used in this project's name or branding.
+
+"Beyond Compare" is a trademark of Scooter Software, Inc. SuperCompare is an
+independent project. It is not affiliated with, endorsed by, sponsored by, or
+certified by Scooter Software, and it is not a rebranded or modified copy of
+Beyond Compare. Any comparison to Beyond Compare in this repository is
+descriptive of functionality only.
