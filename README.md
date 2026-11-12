@@ -16,12 +16,19 @@ be used and embedded freely by other projects.
 
 ## Roadmap
 
-- [ ] Project scaffolding and CI
-- [ ] Two-way text diff with syntax-aware highlighting
-- [ ] Folder tree comparison with filter rules
-- [ ] Three-way merge and conflict resolution
-- [ ] Binary / image comparison
-- [ ] CLI for scripting and CI use
+- [ ] **M0** Scaffolding, theme tokens, folder scan with quick compare (size + mtime)
+- [ ] **M1** Content hashing, copy/sync actions, filter rules, sessions, CLI
+- [ ] **M2** Text diff view (Myers / patience) with character-level highlighting
+- [ ] **M3** CSV / XLSX table compare: column mapping, row alignment, cell-level diff
+- [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
+- [ ] Later: three-way merge, binary and image comparison
+
+## Design
+
+The base design — scope, architecture, engines, UI tokens, performance
+budgets and milestones — lives in [docs/DESIGN.md](docs/DESIGN.md). It is a
+living document; architecture decisions that are hard to reverse get recorded
+there with their rationale.
 
 ## License
 
