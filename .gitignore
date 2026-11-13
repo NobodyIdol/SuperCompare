@@ -49,3 +49,6 @@ $RECYCLE.BIN/
 
 # ---- Test scratch ----
 tests/tmp/
+
+# ---- tool logs ----
+*.log
