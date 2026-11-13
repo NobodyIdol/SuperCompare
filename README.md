@@ -1,11 +1,13 @@
 # SuperCompare
 
-A cross-platform file and folder comparison tool: side-by-side diffs, three-way
-merge, directory trees, and the keyboard-driven workflow people expect from a
-dedicated diff utility.
+English | [简体中文](README.zh-CN.md)
 
-> **Status: pre-alpha.** The repository is being set up; there is no usable code
-> yet.
+A cross-platform file and folder comparison tool: side-by-side diffs, directory
+trees, and the keyboard-driven workflow people expect from a dedicated diff
+utility.
+
+> **Status: pre-alpha.** Scaffolding, CI and the toolchain are in place;
+> feature work is underway.
 
 ## Why
 
@@ -13,6 +15,10 @@ Graphical diff tools on the market are either proprietary and paid, or limited t
 what an editor's built-in diff view can do. SuperCompare aims to be a fast,
 scriptable, native desktop comparison tool with a permissive license, so it can
 be used and embedded freely by other projects.
+
+The flagship scenario is **comparing tabular files (CSV / Excel)**: columns may
+be reordered, rows added or removed — what you need to see is *which row, which
+column, changed from what to what*, not a whole row smeared red.
 
 ## Roadmap
 

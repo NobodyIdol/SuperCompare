@@ -1,0 +1,48 @@
+# SuperCompare
+
+[English](README.md) | 简体中文
+
+跨平台的文件与文件夹对比工具：双栏差异视图、目录树对比、键盘优先的操作流——一个专门做 diff 的桌面工具该有的样子。
+
+> **状态：pre-alpha。** 工程骨架、CI 与工具链已就绪，功能开发进行中。
+
+## 为什么做这个
+
+市面上的图形化对比工具，要么商业收费，要么只做到编辑器内置 diff 的水平。SuperCompare 的目标是做一个**快速、可脚本化、原生的桌面对比工具**，并且采用宽松许可证，任何项目都可以自由使用和嵌入。
+
+主打场景是**表格类文件（CSV / Excel）的对比**：列可以乱序、行可以增删改，你要看清的是"哪一行哪一列、从什么变成了什么"，而不是一整行模糊的红黄绿。
+
+## 路线图
+
+- [ ] **M0** 工程骨架、主题令牌、文件夹扫描 + 快速比较（大小 + 修改时间）
+- [ ] **M1** 内容哈希、复制/同步、过滤规则、会话、CLI
+- [ ] **M2** 文本 diff 视图（Myers / Patience），字符级高亮
+- [ ] **M3** CSV / XLSX 表格对比：列对齐、行对齐、单元格级差异
+- [ ] **M4** 大文件流式后端、`.xls` 旧格式、安装包与"关于"页
+- [ ] 更晚：三方合并、二进制与图片对比
+
+## 设计文档
+
+完整的基础设计——范围、架构、引擎、UI 令牌、性能预算与里程碑——在
+[docs/DESIGN.md](docs/DESIGN.md)（中文）。它是持续演进的活文档，难以回退的架构决策都在其中附有理由记录。
+
+## 许可证
+
+SuperCompare 基于 **Apache License 2.0** 授权，全文见 [LICENSE](LICENSE)。
+
+Copyright 2026 江忠毅 (Jiang Zhongyi)。
+
+你可以自由地使用、修改和再分发本软件，包括用于商业和闭源产品，条件是保留版权与许可证声明，并注明你所做的显著修改。许可证同时包含明确的专利授权（第 3 条）。
+
+- 归属要求与商标声明：[NOTICE](NOTICE)
+- 第三方组件及其许可证：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+## 商标声明
+
+本项目不是 Apache 软件基金会（ASF）的项目。"Apache" 与 Apache 羽毛 logo 是 ASF 的商标，本项目名称中未使用它们。
+
+"Beyond Compare" 是 Scooter Software, Inc. 的商标。SuperCompare 是独立项目，与 Scooter Software 无任何隶属、背书或赞助关系。与其他对比工具的功能性比较仅为描述用途。
+
+## 参与贡献
+
+见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。提交必须按[开发者原创证书（DCO）](https://developercertificate.org/)签署。
