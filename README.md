@@ -36,6 +36,10 @@ budgets and milestones — lives in [docs/DESIGN.md](docs/DESIGN.md). It is a
 living document; architecture decisions that are hard to reverse get recorded
 there with their rationale.
 
+Implementation-level detail for the core engines — data layout, stage
+pipeline, decision tables, test plans — is in
+[docs/DESIGN_CORE.md](docs/DESIGN_CORE.md).
+
 ## License
 
 SuperCompare is licensed under the **Apache License, Version 2.0**. See
