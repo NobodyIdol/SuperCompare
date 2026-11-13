@@ -123,7 +123,7 @@ foreach ($archive in $archives) {
     } else {
         $target = $dest
     }
-    & python -c "import py7zr,sys; py7zr.SevenZipArchive(sys.argv[1]).extractall(sys.argv[2])" $out $target
+    & python -c "import py7zr,sys; py7zr.SevenZipFile(sys.argv[1]).extractall(sys.argv[2])" $out $target
     if ($LASTEXITCODE -ne 0) { throw "extraction failed for $archive" }
     Write-Host "  extracted $archive"
 }
