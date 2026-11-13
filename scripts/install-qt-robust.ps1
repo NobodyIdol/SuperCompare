@@ -24,6 +24,7 @@ param(
     [string]$Mirror = 'https://mirrors.cloud.tencent.com/qt',
     [string]$SidecarMirror = 'https://download.qt.io',
     [string]$Kit = 'win64_msvc2022_64',
+    [string]$KitDir = '',   # empty = derive from $Kit (msvc2022_64 / mingw_64)
     [int]$MaxAttemptsPerFile = 40
 )
 
@@ -48,7 +49,12 @@ $archives = [regex]::Match($block.Value, '<DownloadableArchives>([^<]*)</Downloa
 Write-Host "version tag: $versionTag"
 Write-Host "archives   : $($archives -join ', ')"
 
-$dest = Join-Path $QtRoot "$QtVersion\msvc2022_64"
+if (-not $KitDir) {
+    if ($Kit -match 'msvc2022') { $KitDir = 'msvc2022_64' }
+    elseif ($Kit -match 'mingw') { $KitDir = 'mingw_64' }
+    else { throw "cannot derive install dir from kit name '$Kit'; pass -KitDir" }
+}
+$dest = Join-Path $QtRoot "$QtVersion\$KitDir"
 $destBin = Join-Path $dest 'bin'
 New-Item -ItemType Directory -Force -Path $dest, $destBin, (Join-Path $env:TEMP 'sc-qt-archives') | Out-Null
 
@@ -115,17 +121,17 @@ foreach ($archive in $archives) {
 }
 
 # ---- extract ---------------------------------------------------------------
+# Targets come from Updates.xml Operations (e.g. d3dcompiler goes to bin);
+# no per-archive special cases here.
 Write-Host "extracting into $dest"
 foreach ($archive in $archives) {
     $out = Join-Path $downloadDir $archive
-    if ($archive -match '^(d3dcompiler|opengl32sw)') {
-        $target = $destBin
-    } else {
-        $target = $dest
-    }
+    $m = [regex]::Match($block.Value, "(?s)<Argument>([^<]+)</Argument>\s*<Argument>[^<]*$([regex]::Escape($archive))</Argument>")
+    if (-not $m.Success) { throw "no extract operation found for $archive" }
+    $target = $m.Groups[1].Value -replace '@TargetDir@', $QtRoot
     & python -c "import py7zr,sys; py7zr.SevenZipFile(sys.argv[1]).extractall(sys.argv[2])" $out $target
     if ($LASTEXITCODE -ne 0) { throw "extraction failed for $archive" }
-    Write-Host "  extracted $archive"
+    Write-Host "  extracted $archive -> $target"
 }
 
 # ---- verify ----------------------------------------------------------------
