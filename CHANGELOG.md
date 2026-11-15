@@ -8,6 +8,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 Sync. The tool can now actually make two trees match.
 
+![Sync column, ignore rules and the pending counter](docs/images/v0.2-sync.png)
+
 ### Added
 
 - **Per-file sync direction**: mark an entry `→` (copy to the right), `←` (copy to
