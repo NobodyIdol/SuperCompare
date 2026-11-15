@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "supercompare/fs/scanner.hpp"
+#include "supercompare/fs/sync.hpp"
 #include "supercompare/version.hpp"
 
 namespace {
@@ -20,6 +21,10 @@ struct Options {
   bool verbose{false};
   bool help{false};
   bool version{false};
+  std::string syncTo;   // "right" | "left" | empty
+  bool dryRun{true};
+  bool yes{false};
+  bool deleteOrphans{false};
 };
 
 void print_usage() {
@@ -35,6 +40,10 @@ void print_usage() {
       "  --exclude <glob>           skip matching paths; repeatable\n"
       "  --list                     print every difference\n"
       "  --exit-code                exit 1 when differences are found\n"
+      "  --sync-to right|left       make the other side match this one for every\n"
+      "                             difference; prints the plan unless --yes is given\n"
+      "  --yes                      actually perform the sync (destructive)\n"
+      "  --delete-orphans           also delete files that exist only on the target\n"
       "  --verbose                  print compiler/build information\n");
 }
 
@@ -108,6 +117,14 @@ bool parse(int argc, char** argv, Options& options) {
       options.list = true;
     } else if (arg == "--exit-code") {
       options.exitCode = true;
+    } else if (arg == "--sync-to") {
+      if (!next(options.syncTo)) {
+        return false;
+      }
+    } else if (arg == "--yes") {
+      options.yes = true;
+    } else if (arg == "--delete-orphans") {
+      options.deleteOrphans = true;
     } else if (arg == "--verbose") {
       options.verbose = true;
     } else if (arg == "--version") {
@@ -143,6 +160,7 @@ void walk(const sc::fs::ScanResult& result, std::uint32_t index, const std::stri
 }
 
 struct SilentSink : sc::fs::IProgressSink {};
+struct SilentSyncProgress : sc::fs::ISyncProgress {};
 
 }  // namespace
 
@@ -196,6 +214,64 @@ int main(int argc, char** argv) {
 
     for (const auto& error : result.errors()) {
       std::printf("  ERROR %s (code %u)\n", error.path.c_str(), error.code);
+    }
+
+    if (!options.syncTo.empty()) {
+      const bool toRight = options.syncTo == "right";
+      if (!toRight && options.syncTo != "left") {
+        std::printf("--sync-to expects 'right' or 'left'\n");
+        return 2;
+      }
+
+      std::vector<sc::fs::SyncAction> marks(result.size(), sc::fs::SyncAction::None);
+      for (std::size_t i = 1; i < result.size(); ++i) {
+        const sc::fs::Entry& entry = result.at(i);
+        if (entry.status == sc::fs::EntryStatus::Same || entry.kind == sc::fs::EntryKind::Directory) {
+          continue;  // directories are created implicitly by the file copies
+        }
+        if (toRight && entry.hasL) {
+          marks[i] = sc::fs::SyncAction::CopyToRight;
+        } else if (!toRight && entry.hasR) {
+          marks[i] = sc::fs::SyncAction::CopyToLeft;
+        } else if (options.deleteOrphans) {
+          marks[i] = toRight ? sc::fs::SyncAction::DeleteRight : sc::fs::SyncAction::DeleteLeft;
+        }
+      }
+
+      const sc::fs::SyncPlan plan = sc::fs::plan_sync(result, marks);
+      std::printf("sync plan: create %u, overwrite %u, delete %u\n", plan.created, plan.overwritten,
+                  plan.deleted);
+      for (const auto& op : plan.ops) {
+        std::printf("  %s %s\n",
+                    op.action == sc::fs::SyncAction::CopyToRight   ? "->"
+                    : op.action == sc::fs::SyncAction::CopyToLeft  ? "<-"
+                    : op.action == sc::fs::SyncAction::DeleteLeft  ? "x<"
+                                                                   : "x>",
+                    op.relPath.c_str());
+      }
+      for (const auto& issue : plan.issues) {
+        std::printf("  SKIP %s (%s)\n", issue.relPath.c_str(), issue.reason.c_str());
+      }
+
+      if (!options.yes) {
+        std::puts("dry run - pass --yes to execute");
+        return 0;
+      }
+
+      sc::fs::SyncOptions sync;
+      sync.useRecycleBin = true;
+      sync.preserveTimestamps = true;
+      SilentSyncProgress syncProgress;
+      const sc::fs::SyncReport report = sc::fs::execute_sync(
+          std::filesystem::path(options.left), std::filesystem::path(options.right), plan.ops, sync,
+          syncProgress);
+
+      std::printf("synced: created %u, overwritten %u, deleted %u, failed %u\n", report.created,
+                  report.overwritten, report.deleted, report.failed);
+      for (const auto& failure : report.failures) {
+        std::printf("  FAILED %s: %s\n", failure.relPath.c_str(), failure.message.c_str());
+      }
+      return report.failed == 0 ? 0 : 1;
     }
 
     if (options.exitCode) {
