@@ -8,6 +8,7 @@ add_library(supercompare_core STATIC
   src/fs/build_tree.cpp
   src/fs/scan_result.cpp
   src/fs/scanner.cpp
+  src/fs/sync.cpp
 )
 
 add_library(SuperCompare::core ALIAS supercompare_core)
@@ -17,3 +18,8 @@ target_include_directories(supercompare_core
 )
 
 target_compile_features(supercompare_core PUBLIC cxx_std_20)
+
+if(WIN32)
+  # Recycle Bin support (SHFileOperationW).
+  target_link_libraries(supercompare_core PUBLIC shell32)
+endif()
