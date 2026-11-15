@@ -16,6 +16,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(SUPERCOMPARE_BUILD_TESTS "Build the unit tests" ON)
+option(SUPERCOMPARE_BUILD_UI "Build the Qt desktop application" ON)
 option(SUPERCOMPARE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 if(MSVC)
@@ -35,9 +36,11 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/cli)
 
+if(SUPERCOMPARE_BUILD_UI)
+  add_subdirectory(src/ui)
+endif()
+
 if(SUPERCOMPARE_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
-
-# src/ui is added once the Qt toolchain is installed (M1).

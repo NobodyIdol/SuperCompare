@@ -12,6 +12,10 @@ FetchContent_MakeAvailable(Catch2)
 
 add_executable(supercompare_tests
   unit/version_test.cpp
+  unit/path_compare_test.cpp
+  unit/path_arena_test.cpp
+  unit/filter_test.cpp
+  integration/scan_test.cpp
 )
 
 target_link_libraries(supercompare_tests

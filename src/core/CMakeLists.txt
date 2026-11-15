@@ -1,5 +1,13 @@
 add_library(supercompare_core STATIC
   src/version.cpp
+  src/fs/path_arena.cpp
+  src/fs/path_compare.cpp
+  src/fs/filter.cpp
+  src/fs/enumerate.cpp
+  src/fs/merge.cpp
+  src/fs/build_tree.cpp
+  src/fs/scan_result.cpp
+  src/fs/scanner.cpp
 )
 
 add_library(SuperCompare::core ALIAS supercompare_core)
