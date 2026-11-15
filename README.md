@@ -28,7 +28,8 @@ column, changed from what to what*, not a whole row smeared red.
 ## Roadmap
 
 - [x] **M0** Scaffolding, theme tokens, folder scan with quick compare (size + mtime)
-- [ ] **M1** Content hashing, copy/sync actions, filter rules, sessions, CLI
+- [x] **M1** Content compare, per-file sync with preview and Recycle Bin, ignore rules, CLI sync
+- [ ] Sessions, start page and recent comparisons (deferred from M1)
 - [ ] **M2** Text diff view (Myers / patience) with character-level highlighting
 - [ ] **M3** CSV / XLSX table compare: column mapping, row alignment, cell-level diff
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page

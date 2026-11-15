@@ -1,24 +1,32 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPoint>
 #include <QString>
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
+#include "supercompare/fs/sync.hpp"
 #include "supercompare/fs/types.hpp"
 
+class QAction;
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
 class QTreeView;
+class QWidget;
 
 class FolderCompareModel;
 
@@ -26,7 +34,9 @@ class FolderCompareModel;
 ///
 /// A comparison runs on a std::thread; the worker never touches widgets. It
 /// hands the move-only `ScanResult` back through a queued invocation, and the
-/// window takes ownership of it.
+/// window takes ownership of it. Sync works the same way: the plan is built on
+/// the GUI thread, the execution runs on its own thread and progress is posted
+/// back in batches.
 class MainWindow final : public QMainWindow {
   Q_OBJECT
 
@@ -40,13 +50,20 @@ class MainWindow final : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  /// Keeps Del / Ctrl+Left / Ctrl+Right usable inside the path and ignore edits:
+  /// accepting ShortcutOverride gives the key back to the editor and suppresses
+  /// the window-level mark shortcut.
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
   struct ScanJob;
+  struct SyncJob;
   struct ProgressSinkImpl;
+  struct SyncProgressSinkImpl;
 
   void buildUi();
   void connectSignals();
+  void createMarkActions();
 
   void browseInto(QLineEdit* edit, const QString& title);
   void swapPaths();
@@ -56,10 +73,34 @@ class MainWindow final : public QMainWindow {
   void applyDifferenceFilter(bool enabled);
   void updateCountsText();
 
+  // --- marking -------------------------------------------------------------
+
+  QTreeView* activeView() const;
+  std::vector<std::uint32_t> selectedEntries(QTreeView* view) const;
+  bool entrySupportsAction(std::uint32_t entryIndex, sc::fs::SyncAction action) const;
+  void showMarkMenu(QTreeView* view, const QPoint& position);
+  void applyMarkAction(sc::fs::SyncAction action);
+  void clearMarksInSelection();
+  void updateMarkActions(QTreeView* view = nullptr);
+  bool markSubtreeFiles(std::uint32_t entryIndex, sc::fs::SyncAction action);
+  void clearSubtreeMarks(std::uint32_t entryIndex);
+  bool canClearAnySelected(QTreeView* view) const;
+
+  // --- sync ----------------------------------------------------------------
+
+  void updateSyncUi();
+  std::vector<std::string> ignoreRules() const;
+  void openSyncPreview();
+  void runSync(std::vector<sc::fs::SyncOp> ops);
+  void finishSync(const std::shared_ptr<SyncJob>& job);
+  void updateSyncProgress(std::uint32_t done, std::uint32_t total);
+  void cancelSync();
+
   sc::fs::CompareMode currentMode() const;
   void setStatsText(const QString& text);
   void setCountsText(const QString& text);
 
+  QWidget* toolbar_ = nullptr;
   QLineEdit* leftPathEdit_ = nullptr;
   QLineEdit* rightPathEdit_ = nullptr;
   QPushButton* browseLeftButton_ = nullptr;
@@ -69,6 +110,10 @@ class MainWindow final : public QMainWindow {
   QPushButton* refreshButton_ = nullptr;
   QComboBox* modeCombo_ = nullptr;
   QCheckBox* differencesOnlyCheck_ = nullptr;
+  QLineEdit* ignoreEdit_ = nullptr;
+  QLabel* syncCountLabel_ = nullptr;
+  QPushButton* syncButton_ = nullptr;
+  QPushButton* cancelSyncButton_ = nullptr;
   QTreeView* leftView_ = nullptr;
   QTreeView* rightView_ = nullptr;
   QSplitter* splitter_ = nullptr;
@@ -77,9 +122,27 @@ class MainWindow final : public QMainWindow {
   QLabel* statsLabel_ = nullptr;
   QProgressBar* progressBar_ = nullptr;
 
+  QAction* copyToRightAction_ = nullptr;
+  QAction* copyToLeftAction_ = nullptr;
+  QAction* deleteLeftAction_ = nullptr;
+  QAction* deleteRightAction_ = nullptr;
+  QAction* clearMarksAction_ = nullptr;
+  /// Set while a context menu is open so the mark actions know which pane they
+  /// belong to; the menu itself has the focus, not the tree.
+  QTreeView* markContextView_ = nullptr;
+
+  /// Roots of the comparison currently shown in the trees. Sync must use these
+  /// (not the edits, which can be changed) so plan and execution agree.
+  std::filesystem::path compareLeftRoot_;
+  std::filesystem::path compareRightRoot_;
+
   std::thread worker_;
+  std::thread syncWorker_;
   std::atomic<bool> cancelRequested_{false};
+  std::atomic<bool> syncCancelRequested_{false};
   bool scanning_ = false;
+  bool syncing_ = false;
+  bool closing_ = false;
   bool syncingScroll_ = false;
   bool syncingExpansion_ = false;
 };

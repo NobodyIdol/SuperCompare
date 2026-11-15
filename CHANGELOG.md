@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] — 2026-11-15
+
+Sync. The tool can now actually make two trees match.
+
+### Added
+
+- **Per-file sync direction**: mark an entry `→` (copy to the right), `←` (copy to
+  the left), `✕←` (delete on the left) or `✕→` (delete on the right), from the
+  context menu or with Ctrl+Right / Ctrl+Left. Marking a directory applies to
+  every file under it.
+- **Sync column** in the left pane showing the marks, and a `待同步 N 项` counter
+  in the toolbar.
+- **Preview dialog** before anything is written: counts of creates, overwrites
+  and deletes, the full operation list with paths, and any marks that cannot
+  become operations.
+- **Execution** on a worker thread with the file copied through a temporary file
+  and swapped in atomically; source timestamps are preserved so a follow-up scan
+  does not report synced files as newer. Deletions go to the Recycle Bin.
+- **Result dialog** listing created / overwritten / deleted / failed counts and
+  the message for every failure; the comparison re-runs automatically.
+- **Ignore rules**: a `忽略` field in the toolbar accepting `;`-separated globs
+  (`*.tmp`, `build/`, `src/**/gen.c`), applied to the current comparison.
+- **CLI sync**: `--sync-to right|left [--delete-orphans] [--yes]`. It prints the
+  plan and does nothing unless `--yes` is given.
+
+### Fixed
+
+- Directory rule matching (`build/`) only worked at the root; it now matches at
+  any depth, and pruning happens during enumeration.
+
+### Notes
+
+- Session persistence and the start page are not in this version yet.
+- Sync works on files; empty directories left behind by a delete are not removed.
+
 ## [0.1.0] — 2026-11-15
 
 First runnable version: compare two folder trees, see what differs.

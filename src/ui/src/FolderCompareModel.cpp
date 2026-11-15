@@ -77,6 +77,10 @@ FolderCompareModel::FolderCompareModel(QObject* parent) : QAbstractItemModel(par
   statusBg_[filtered] = QColor();
   statusBg_[error] = QColor();
 
+  // Sync column: copies use the accent colour, deletions the "different" red.
+  syncCopyFg_ = QColor::fromString(QLatin1String(sc::ui::tokens::kAccent));
+  syncDeleteFg_ = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusDifferent));
+
   monoFont_ = QFont();
   monoFont_.setFamilies(QStringList{QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
                                     QStringLiteral("Courier New")});
@@ -89,11 +93,74 @@ FolderCompareModel::~FolderCompareModel() = default;
 void FolderCompareModel::setResult(std::unique_ptr<sc::fs::ScanResult> result) {
   beginResetModel();
   result_ = std::move(result);
+  // A new comparison invalidates every entry index, so the marks go with it.
+  const std::size_t size = result_ != nullptr ? result_->size() : 0;
+  marks_.assign(size, sc::fs::SyncAction::None);
+  markedCount_ = 0;
   rebuildIndex();
   endResetModel();
+  emit marksChanged();
 }
 
 void FolderCompareModel::clearResult() { setResult(nullptr); }
+
+void FolderCompareModel::setMark(std::uint32_t entryIndex, sc::fs::SyncAction action) {
+  if (entryIndex >= marks_.size()) return;
+  const sc::fs::SyncAction previous = marks_[entryIndex];
+  if (previous == action) return;
+  marks_[entryIndex] = action;
+  if (previous == sc::fs::SyncAction::None && action != sc::fs::SyncAction::None) {
+    ++markedCount_;
+  } else if (previous != sc::fs::SyncAction::None && action == sc::fs::SyncAction::None) {
+    --markedCount_;
+  }
+  notifyMarkChanged(entryIndex);
+  emit marksChanged();
+}
+
+sc::fs::SyncAction FolderCompareModel::markOf(std::uint32_t entryIndex) const {
+  if (entryIndex >= marks_.size()) return sc::fs::SyncAction::None;
+  return marks_[entryIndex];
+}
+
+void FolderCompareModel::clearMarks() {
+  if (marks_.empty() || markedCount_ == 0) return;
+  std::vector<std::uint32_t> changed;
+  changed.reserve(markedCount_);
+  for (std::size_t i = 0; i < marks_.size(); ++i) {
+    if (marks_[i] == sc::fs::SyncAction::None) continue;
+    marks_[i] = sc::fs::SyncAction::None;
+    changed.push_back(static_cast<std::uint32_t>(i));
+  }
+  markedCount_ = 0;
+  for (const std::uint32_t entryIndex : changed) notifyMarkChanged(entryIndex);
+  emit marksChanged();
+}
+
+void FolderCompareModel::setMarks(std::vector<sc::fs::SyncAction> marks) {
+  const std::size_t size = result_ != nullptr ? result_->size() : 0;
+  marks.resize(size, sc::fs::SyncAction::None);
+  const std::size_t previousSize = marks_.size();
+
+  std::vector<std::uint32_t> changed;
+  for (std::size_t i = 0; i < size; ++i) {
+    const sc::fs::SyncAction previous =
+        i < previousSize ? marks_[i] : sc::fs::SyncAction::None;
+    if (previous != marks[i]) changed.push_back(static_cast<std::uint32_t>(i));
+  }
+
+  marks_ = std::move(marks);
+  recountMarks();
+  for (const std::uint32_t entryIndex : changed) notifyMarkChanged(entryIndex);
+  emit marksChanged();
+}
+
+void FolderCompareModel::recountMarks() {
+  markedCount_ = 0;
+  for (const sc::fs::SyncAction action : marks_) {
+    if (action != sc::fs::SyncAction::None) ++markedCount_;
+  }
+}
 
 void FolderCompareModel::setShowOnlyDifferences(bool enabled) {
   if (enabled == onlyDifferences_) return;
@@ -114,6 +181,7 @@ void FolderCompareModel::rebuildIndex() {
   visBeg_.clear();
   visCnt_.clear();
   visChildren_.clear();
+  visShown_.clear();
   if (!result_ || result_->empty()) return;
 
   const sc::fs::ScanResult& res = *result_;
@@ -155,6 +223,7 @@ void FolderCompareModel::rebuildIndex() {
     for (std::uint32_t i = 0; i < count; ++i) visible[i] = hasDiff[i];
     visible[0] = 1;
   }
+  visShown_.assign(visible.begin(), visible.end());
 
   visParent_.assign(count, sc::fs::kInvalidIndex);
   visRow_.assign(count, 0);
@@ -239,6 +308,28 @@ QModelIndex FolderCompareModel::parent(const QModelIndex& child) const {
   return createIndex(static_cast<int>(visRow_[parent]), 0, static_cast<quintptr>(parent));
 }
 
+QModelIndex FolderCompareModel::createIndexForEntry(std::uint32_t entryIndex, int column) const {
+  if (!result_ || entryIndex == 0 || entryIndex >= result_->size()) return {};
+  if (entryIndex >= visShown_.size() || visShown_[entryIndex] == 0) return {};
+  if (entryIndex >= visRow_.size() || column < 0 || column >= ColumnCount) return {};
+
+  const std::uint32_t parent = entryIndex < visParent_.size() ? visParent_[entryIndex]
+                                                              : sc::fs::kInvalidIndex;
+  if (parent != sc::fs::kInvalidIndex && parent != 0) {
+    // make sure the ancestor chain is visible as well
+    if (parent >= visShown_.size() || visShown_[parent] == 0) return {};
+    if (!createIndexForEntry(parent, 0).isValid()) return {};
+  }
+  return createIndex(static_cast<int>(visRow_[entryIndex]), column,
+                     static_cast<quintptr>(entryIndex));
+}
+
+void FolderCompareModel::notifyMarkChanged(std::uint32_t entryIndex) {
+  const QModelIndex cell = createIndexForEntry(entryIndex, Sync);
+  if (!cell.isValid()) return;
+  emit dataChanged(cell, cell, {Qt::DisplayRole, Qt::ForegroundRole, Qt::ToolTipRole});
+}
+
 int FolderCompareModel::rowCount(const QModelIndex& parent) const {
   if (!result_ || result_->empty()) return 0;
   if (parent.isValid()) {
@@ -264,14 +355,27 @@ QVariant FolderCompareModel::data(const QModelIndex& index, int role) const {
 
   switch (role) {
     case Qt::DisplayRole:
+      if (column == Sync) return syncText(markOf(entryIndex));
       return displayForColumn(entry, column);
     case Qt::TextAlignmentRole:
-      if (column == Status) return static_cast<int>(Qt::AlignCenter);
+      if (column == Status || column == Sync) return static_cast<int>(Qt::AlignCenter);
       if (column == LeftSize || column == RightSize) {
         return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
       }
       return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
     case Qt::ForegroundRole:
+      if (column == Sync) {
+        const sc::fs::SyncAction action = markOf(entryIndex);
+        if (action == sc::fs::SyncAction::CopyToRight ||
+            action == sc::fs::SyncAction::CopyToLeft) {
+          return QBrush(syncCopyFg_);
+        }
+        if (action == sc::fs::SyncAction::DeleteLeft ||
+            action == sc::fs::SyncAction::DeleteRight) {
+          return QBrush(syncDeleteFg_);
+        }
+        return {};
+      }
       return foregroundFor(entry, column);
     case Qt::BackgroundRole:
       return backgroundFor(entry);
@@ -281,6 +385,10 @@ QVariant FolderCompareModel::data(const QModelIndex& index, int role) const {
       }
       return {};
     case Qt::ToolTipRole:
+      if (column == Sync) {
+        const sc::fs::SyncAction action = markOf(entryIndex);
+        if (action != sc::fs::SyncAction::None) return syncToolTip(action);
+      }
       return pathOfEntry(entryIndex);
     case Qt::UserRole:
       return static_cast<int>(entry.status);
@@ -318,6 +426,9 @@ QVariant FolderCompareModel::displayForColumn(const sc::fs::Entry& entry, int co
         return QStringLiteral("\u26A0");  // "⚠"
       }
       return statusText(entry.status);
+    case Sync:
+      // Handled in data(): the glyph depends on the mark, not on the entry.
+      break;
     case ColumnCount:
       break;
   }
@@ -325,6 +436,7 @@ QVariant FolderCompareModel::displayForColumn(const sc::fs::Entry& entry, int co
 }
 
 QVariant FolderCompareModel::foregroundFor(const sc::fs::Entry& entry, int column) const {
+  if (column == Sync) return {};
   if (entry.status == sc::fs::EntryStatus::Same) {
     if (entry.sizeMismatchWarning && column == Status) {
       return QBrush(statusFg_[static_cast<std::size_t>(sc::fs::EntryStatus::Newer)]);
@@ -378,6 +490,8 @@ QVariant FolderCompareModel::headerData(int section, Qt::Orientation orientation
       return QStringLiteral("修改时间");
     case Status:
       return QStringLiteral("状态");
+    case Sync:
+      return QStringLiteral("同步");
     case ColumnCount:
       break;
   }
@@ -402,6 +516,38 @@ QString FolderCompareModel::statusText(sc::fs::EntryStatus status) {
       return QStringLiteral("\u00B7");  // "·"
     case sc::fs::EntryStatus::Error:
       return QStringLiteral("!");
+  }
+  return {};
+}
+
+QString FolderCompareModel::syncText(sc::fs::SyncAction action) {
+  switch (action) {
+    case sc::fs::SyncAction::None:
+      return {};
+    case sc::fs::SyncAction::CopyToRight:
+      return QStringLiteral("\u2192");  // "→"
+    case sc::fs::SyncAction::CopyToLeft:
+      return QStringLiteral("\u2190");  // "←"
+    case sc::fs::SyncAction::DeleteLeft:
+      return QStringLiteral("\u2715\u2190");  // "✕←"
+    case sc::fs::SyncAction::DeleteRight:
+      return QStringLiteral("\u2715\u2192");  // "✕→"
+  }
+  return {};
+}
+
+QString FolderCompareModel::syncToolTip(sc::fs::SyncAction action) {
+  switch (action) {
+    case sc::fs::SyncAction::None:
+      return {};
+    case sc::fs::SyncAction::CopyToRight:
+      return QStringLiteral("复制到右侧");
+    case sc::fs::SyncAction::CopyToLeft:
+      return QStringLiteral("复制到左侧");
+    case sc::fs::SyncAction::DeleteLeft:
+      return QStringLiteral("删除左侧");
+    case sc::fs::SyncAction::DeleteRight:
+      return QStringLiteral("删除右侧");
   }
   return {};
 }

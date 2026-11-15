@@ -1,16 +1,26 @@
 #include "MainWindow.h"
 
+#include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QProgressBar>
@@ -18,17 +28,23 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTableWidget>
 #include <QTreeView>
 #include <QVBoxLayout>
+#include <QWidget>
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "supercompare/fs/scan_result.hpp"
 #include "supercompare/fs/scanner.hpp"
+#include "supercompare/fs/sync.hpp"
 #include "supercompare/util/progress.hpp"
 
 #include "FolderCompareModel.h"
@@ -39,10 +55,18 @@ namespace {
 /// per-entry signals are what make a scan feel slower than it is.
 constexpr std::uint64_t kProgressChunk = 4096;
 
+/// A sync run posts its progress at most roughly this many times, regardless of
+/// how many operations the plan contains.
+constexpr std::uint32_t kSyncProgressPosts = 50;
+
 constexpr int kBrowseButtonWidth = 70;
 constexpr int kSizeColumnWidth = 88;
 constexpr int kTimeColumnWidth = 158;
 constexpr int kStatusColumnWidth = 52;
+constexpr int kSyncColumnWidth = 46;
+
+/// Indeterminate progress bar width in the status bar.
+constexpr int kProgressBarWidth = 150;
 
 QString grouped(std::uint64_t value) {
   static const QLocale locale(QLocale::English, QLocale::UnitedStates);
@@ -57,7 +81,9 @@ void configureView(QTreeView* view, FolderCompareModel* model, bool leftSide) {
   view->setUniformRowHeights(true);
   view->setAllColumnsShowFocus(true);
   view->setSelectionBehavior(QAbstractItemView::SelectRows);
-  view->setSelectionMode(QAbstractItemView::SingleSelection);
+  // Rows are selected in one pane only; the mark actions then apply to all of
+  // them, which is how a user marks several files at once.
+  view->setSelectionMode(QAbstractItemView::ExtendedSelection);
   view->setEditTriggers(QAbstractItemView::NoEditTriggers);
   view->setExpandsOnDoubleClick(true);
   view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -83,9 +109,11 @@ void configureView(QTreeView* view, FolderCompareModel* model, bool leftSide) {
   header->setSectionResizeMode(sizeColumn, QHeaderView::Fixed);
   header->setSectionResizeMode(timeColumn, QHeaderView::Fixed);
   header->setSectionResizeMode(FolderCompareModel::Status, QHeaderView::Fixed);
+  header->setSectionResizeMode(FolderCompareModel::Sync, QHeaderView::Fixed);
   view->setColumnWidth(sizeColumn, kSizeColumnWidth);
   view->setColumnWidth(timeColumn, kTimeColumnWidth);
   view->setColumnWidth(FolderCompareModel::Status, kStatusColumnWidth);
+  view->setColumnWidth(FolderCompareModel::Sync, kSyncColumnWidth);
 
   if (leftSide) {
     view->setColumnHidden(FolderCompareModel::RightName, true);
@@ -96,15 +124,193 @@ void configureView(QTreeView* view, FolderCompareModel* model, bool leftSide) {
     view->setColumnHidden(FolderCompareModel::LeftSize, true);
     view->setColumnHidden(FolderCompareModel::LeftTime, true);
   }
+  // Sync marks are edited from the left pane only; the right pane keeps its
+  // three file columns plus the shared status column.
+  view->setColumnHidden(FolderCompareModel::Sync, !leftSide);
+}
+
+/// Direction cell of the sync preview: the same glyphs as the tree, plus a
+/// spelled-out form for the deletions.
+QString directionText(sc::fs::SyncAction action) {
+  switch (action) {
+    case sc::fs::SyncAction::None:
+      break;
+    case sc::fs::SyncAction::CopyToRight:
+      return QStringLiteral("\u2192");  // "→"
+    case sc::fs::SyncAction::CopyToLeft:
+      return QStringLiteral("\u2190");  // "←"
+    case sc::fs::SyncAction::DeleteLeft:
+      return QStringLiteral("删除左");
+    case sc::fs::SyncAction::DeleteRight:
+      return QStringLiteral("删除右");
+  }
+  return {};
+}
+
+QString operationText(const sc::fs::SyncOp& op) {
+  switch (op.action) {
+    case sc::fs::SyncAction::None:
+      break;
+    case sc::fs::SyncAction::CopyToRight:
+    case sc::fs::SyncAction::CopyToLeft:
+      return op.overwrite ? QStringLiteral("覆盖") : QStringLiteral("新建");
+    case sc::fs::SyncAction::DeleteLeft:
+    case sc::fs::SyncAction::DeleteRight:
+      return QStringLiteral("删除");
+  }
+  return {};
+}
+
+/// Modal confirmation for a plan. Returns true when the user accepted and the
+/// plan contains at least one operation.
+bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
+  QDialog dialog(parent);
+  dialog.setWindowTitle(QStringLiteral("同步预览"));
+  dialog.setMinimumSize(760, 500);
+  dialog.resize(860, 560);
+
+  auto* layout = new QVBoxLayout(&dialog);
+  layout->setContentsMargins(12, 12, 12, 10);
+  layout->setSpacing(8);
+
+  auto* header = new QLabel(QStringLiteral("新建 %1 · 覆盖 %2 · 删除 %3")
+                                .arg(grouped(plan.created), grouped(plan.overwritten),
+                                     grouped(plan.deleted)),
+                            &dialog);
+  header->setStyleSheet(QStringLiteral("font-weight:600;"));
+  layout->addWidget(header);
+
+  auto* hint = new QLabel(QStringLiteral("删除的文件会移入回收站；覆盖后保留源文件的时间戳。"),
+                          &dialog);
+  hint->setProperty("dim", true);
+  layout->addWidget(hint);
+
+  auto* table = new QTableWidget(static_cast<int>(plan.ops.size()), 3, &dialog);
+  table->setHorizontalHeaderLabels(
+      {QStringLiteral("方向"), QStringLiteral("操作"), QStringLiteral("路径")});
+  table->verticalHeader()->setVisible(false);
+  table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  table->setSelectionBehavior(QAbstractItemView::SelectRows);
+  table->setSelectionMode(QAbstractItemView::SingleSelection);
+  table->setWordWrap(false);
+  table->setTextElideMode(Qt::ElideMiddle);
+  table->setShowGrid(false);
+  table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+  table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+  table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+  for (int row = 0; row < static_cast<int>(plan.ops.size()); ++row) {
+    const sc::fs::SyncOp& op = plan.ops[static_cast<std::size_t>(row)];
+    auto* direction = new QTableWidgetItem(directionText(op.action));
+    direction->setTextAlignment(Qt::AlignCenter);
+    table->setItem(row, 0, direction);
+    table->setItem(row, 1, new QTableWidgetItem(operationText(op)));
+    const QString path = QString::fromStdString(op.relPath);
+    auto* pathItem = new QTableWidgetItem(path);
+    pathItem->setToolTip(path);
+    table->setItem(row, 2, pathItem);
+  }
+  layout->addWidget(table, 1);
+
+  if (!plan.issues.empty()) {
+    auto* issuesLabel = new QLabel(
+        QStringLiteral("无法执行的标记（%1 项）").arg(grouped(plan.issues.size())), &dialog);
+    issuesLabel->setProperty("dim", true);
+    layout->addWidget(issuesLabel);
+
+    auto* issues = new QListWidget(&dialog);
+    issues->setMaximumHeight(110);
+    for (const sc::fs::SyncPlanIssue& issue : plan.issues) {
+      issues->addItem(QStringLiteral("%1 — %2")
+                          .arg(QString::fromStdString(issue.relPath),
+                               QString::fromStdString(issue.reason)));
+    }
+    layout->addWidget(issues, 0);
+  }
+
+  auto* buttons = new QDialogButtonBox(&dialog);
+  auto* cancelButton = buttons->addButton(QStringLiteral("取消"), QDialogButtonBox::RejectRole);
+  // The accent property must be set before the button is polished; the button
+  // created by addButton(text, role) is already polished, so build it here.
+  auto* executeButton = new QPushButton(QStringLiteral("执行同步"));
+  executeButton->setProperty("accent", true);
+  buttons->addButton(executeButton, QDialogButtonBox::AcceptRole);
+  executeButton->setEnabled(!plan.ops.empty());
+  // Overwrite and delete are destructive: Enter must not run the plan by
+  // accident, so the cancel button owns the default role.
+  cancelButton->setDefault(true);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  layout->addWidget(buttons);
+
+  return dialog.exec() == QDialog::Accepted && !plan.ops.empty();
+}
+
+/// Modal summary after execute_sync() finished. Lists failures with their
+/// message so a partially successful batch can be acted upon.
+void showSyncResultDialog(QWidget* parent, const sc::fs::SyncReport& report) {
+  const bool hasFailures = !report.failures.empty();
+
+  QDialog dialog(parent);
+  dialog.setWindowTitle(QStringLiteral("同步结果"));
+  dialog.setMinimumWidth(520);
+  dialog.resize(hasFailures ? 680 : 540, hasFailures ? 460 : 240);
+
+  auto* layout = new QVBoxLayout(&dialog);
+  layout->setContentsMargins(14, 14, 14, 10);
+  layout->setSpacing(8);
+
+  QString summary = QStringLiteral("新建 %1 · 覆盖 %2 · 删除 %3 · 失败 %4")
+                        .arg(grouped(report.created), grouped(report.overwritten),
+                             grouped(report.deleted), grouped(report.failed));
+  if (report.cancelled > 0) {
+    summary += QStringLiteral(" · 已取消 %1").arg(grouped(report.cancelled));
+  }
+  auto* summaryLabel = new QLabel(summary, &dialog);
+  summaryLabel->setStyleSheet(QStringLiteral("font-weight:600;"));
+  layout->addWidget(summaryLabel);
+  layout->addWidget(new QLabel(
+      QStringLiteral("耗时 %1 s").arg(QString::number(report.elapsedMs / 1000.0, 'f', 2)),
+      &dialog));
+
+  if (hasFailures) {
+    auto* label = new QLabel(QStringLiteral("失败 %1 项").arg(grouped(report.failures.size())),
+                             &dialog);
+    label->setProperty("dim", true);
+    layout->addWidget(label);
+
+    auto* list = new QListWidget(&dialog);
+    for (const sc::fs::SyncItemResult& failure : report.failures) {
+      QString text = QStringLiteral("%1  %2")
+                         .arg(directionText(failure.action),
+                              QString::fromStdString(failure.relPath));
+      if (!failure.message.empty()) {
+        text += QStringLiteral(" — %1").arg(QString::fromStdString(failure.message));
+      }
+      list->addItem(text);
+    }
+    layout->addWidget(list, 1);
+  } else {
+    layout->addStretch(1);
+  }
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+  QPushButton* okButton = buttons->button(QDialogButtonBox::Ok);
+  if (okButton != nullptr) okButton->setText(QStringLiteral("确定"));
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  layout->addWidget(buttons);
+
+  dialog.exec();
 }
 
 }  // namespace
 
-// --- scan plumbing (private to this translation unit) ----------------------
+// --- worker plumbing (private to this translation unit) --------------------
 
 struct MainWindow::ScanJob {
   std::unique_ptr<sc::fs::ScanResult> result;
   std::string error;
+  std::filesystem::path leftRoot;
+  std::filesystem::path rightRoot;
   qint64 startedMs = 0;
   std::atomic<std::uint64_t> scanned{0};
 };
@@ -135,6 +341,42 @@ struct MainWindow::ProgressSinkImpl final : sc::fs::IProgressSink {
   }
 };
 
+struct MainWindow::SyncJob {
+  std::vector<sc::fs::SyncOp> ops;
+  std::filesystem::path leftRoot;
+  std::filesystem::path rightRoot;
+  sc::fs::SyncReport report;
+  std::string error;
+};
+
+/// Bridges ISyncProgress to the GUI. execute_sync() calls back once per item;
+/// posting each of those would flood the event loop, so updates are batched to
+/// roughly kSyncProgressPosts messages per run (plus the final one).
+struct MainWindow::SyncProgressSinkImpl final : sc::fs::ISyncProgress {
+  MainWindow* window = nullptr;
+  std::uint32_t lastPosted = 0;
+
+  explicit SyncProgressSinkImpl(MainWindow* owner) : window(owner) {}
+
+  void on_progress(std::uint32_t done, std::uint32_t total) override {
+    if (total == 0) return;
+    const std::uint32_t chunk = std::max<std::uint32_t>(
+        1U, (total + kSyncProgressPosts - 1U) / kSyncProgressPosts);
+    if (done != total && done - lastPosted < chunk) return;
+    lastPosted = done;
+    MainWindow* target = window;
+    if (target == nullptr) return;
+    QMetaObject::invokeMethod(
+        target, [target, done, total]() { target->updateSyncProgress(done, total); },
+        Qt::QueuedConnection);
+  }
+
+  bool is_cancelled() const override {
+    return window != nullptr &&
+           window->syncCancelRequested_.load(std::memory_order_relaxed);
+  }
+};
+
 // --- construction ----------------------------------------------------------
 
 MainWindow::MainWindow(QWidget* parent)
@@ -144,11 +386,16 @@ MainWindow::MainWindow(QWidget* parent)
   // The checkbox starts checked, so the model must start filtered too.
   model_->setShowOnlyDifferences(differencesOnlyCheck_->isChecked());
   connectSignals();
+  updateSyncUi();
+  updateMarkActions();
 }
 
 MainWindow::~MainWindow() {
+  closing_ = true;
   cancelRequested_.store(true, std::memory_order_relaxed);
+  syncCancelRequested_.store(true, std::memory_order_relaxed);
   if (worker_.joinable()) worker_.join();
+  if (syncWorker_.joinable()) syncWorker_.join();
 }
 
 void MainWindow::buildUi() {
@@ -157,56 +404,61 @@ void MainWindow::buildUi() {
   outer->setContentsMargins(10, 10, 10, 8);
   outer->setSpacing(8);
 
-  // Toolbar row: a plain widget so the style sheet can own every pixel.
-  auto* toolbar = new QWidget(central);
-  toolbar->setObjectName(QStringLiteral("toolbarRow"));
-  auto* row = new QHBoxLayout(toolbar);
+  // Toolbar: a plain widget so the style sheet can own every pixel. Two rows:
+  // paths/compare on top, ignore rules and sync below.
+  toolbar_ = new QWidget(central);
+  toolbar_->setObjectName(QStringLiteral("toolbarRow"));
+  auto* toolbarLayout = new QVBoxLayout(toolbar_);
+  toolbarLayout->setContentsMargins(0, 0, 0, 0);
+  toolbarLayout->setSpacing(6);
+
+  auto* row = new QHBoxLayout();
   row->setContentsMargins(0, 0, 0, 0);
   row->setSpacing(6);
 
-  row->addWidget(new QLabel(QStringLiteral("左"), toolbar));
+  row->addWidget(new QLabel(QStringLiteral("左"), toolbar_));
 
-  leftPathEdit_ = new QLineEdit(toolbar);
+  leftPathEdit_ = new QLineEdit(toolbar_);
   leftPathEdit_->setPlaceholderText(QStringLiteral("选择左侧文件夹…"));
   leftPathEdit_->setClearButtonEnabled(true);
   row->addWidget(leftPathEdit_, 1);
 
-  browseLeftButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar);
+  browseLeftButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar_);
   browseLeftButton_->setFixedWidth(kBrowseButtonWidth);
   browseLeftButton_->setToolTip(QStringLiteral("选择左侧文件夹"));
   row->addWidget(browseLeftButton_);
 
-  swapButton_ = new QPushButton(QStringLiteral("\u21C4"), toolbar);  // "⇄"
+  swapButton_ = new QPushButton(QStringLiteral("\u21C4"), toolbar_);  // "⇄"
   swapButton_->setObjectName(QStringLiteral("swapButton"));
   swapButton_->setFixedWidth(36);
   swapButton_->setToolTip(QStringLiteral("交换左右文件夹"));
   row->addWidget(swapButton_);
 
-  row->addWidget(new QLabel(QStringLiteral("右"), toolbar));
+  row->addWidget(new QLabel(QStringLiteral("右"), toolbar_));
 
-  rightPathEdit_ = new QLineEdit(toolbar);
+  rightPathEdit_ = new QLineEdit(toolbar_);
   rightPathEdit_->setPlaceholderText(QStringLiteral("选择右侧文件夹…"));
   rightPathEdit_->setClearButtonEnabled(true);
   row->addWidget(rightPathEdit_, 1);
 
-  browseRightButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar);
+  browseRightButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar_);
   browseRightButton_->setFixedWidth(kBrowseButtonWidth);
   browseRightButton_->setToolTip(QStringLiteral("选择右侧文件夹"));
   row->addWidget(browseRightButton_);
 
   row->addSpacing(8);
 
-  compareButton_ = new QPushButton(QStringLiteral("对比"), toolbar);
+  compareButton_ = new QPushButton(QStringLiteral("对比"), toolbar_);
   compareButton_->setProperty("accent", true);
   compareButton_->setMinimumWidth(78);
   compareButton_->setToolTip(QStringLiteral("开始对比 (Enter)"));
   row->addWidget(compareButton_);
 
-  refreshButton_ = new QPushButton(QStringLiteral("刷新"), toolbar);
+  refreshButton_ = new QPushButton(QStringLiteral("刷新"), toolbar_);
   refreshButton_->setToolTip(QStringLiteral("重新扫描当前左右文件夹"));
   row->addWidget(refreshButton_);
 
-  modeCombo_ = new QComboBox(toolbar);
+  modeCombo_ = new QComboBox(toolbar_);
   modeCombo_->addItem(QStringLiteral("快速（大小+时间）"),
                       static_cast<int>(sc::fs::CompareMode::Fast));
   modeCombo_->addItem(QStringLiteral("仅时间"), static_cast<int>(sc::fs::CompareMode::TimeOnly));
@@ -216,10 +468,44 @@ void MainWindow::buildUi() {
   modeCombo_->setToolTip(QStringLiteral("对比模式"));
   row->addWidget(modeCombo_);
 
-  differencesOnlyCheck_ = new QCheckBox(QStringLiteral("只显示差异"), toolbar);
+  differencesOnlyCheck_ = new QCheckBox(QStringLiteral("只显示差异"), toolbar_);
   differencesOnlyCheck_->setChecked(true);
   differencesOnlyCheck_->setToolTip(QStringLiteral("隐藏两侧完全相同的子目录"));
   row->addWidget(differencesOnlyCheck_);
+
+  toolbarLayout->addLayout(row);
+
+  // Second toolbar row: ignore rules (session scoped) and the sync controls.
+  auto* syncRow = new QHBoxLayout();
+  syncRow->setContentsMargins(0, 0, 0, 0);
+  syncRow->setSpacing(6);
+
+  auto* ignoreLabel = new QLabel(QStringLiteral("忽略"), toolbar_);
+  ignoreLabel->setProperty("dim", true);
+  syncRow->addWidget(ignoreLabel);
+
+  ignoreEdit_ = new QLineEdit(toolbar_);
+  ignoreEdit_->setPlaceholderText(QStringLiteral("忽略规则，分号分隔，如 *.tmp; build/"));
+  ignoreEdit_->setClearButtonEnabled(true);
+  ignoreEdit_->setToolTip(
+      QStringLiteral("忽略规则，分号分隔，只作用于当前对比会话。\n"
+                     "* 匹配任意字符（不跨目录），** 匹配任意层级目录，? 匹配单个字符。\n"
+                     "以 / 结尾的规则会连同整个目录一起跳过。\n"
+                     "例如：*.tmp; build/; **/node_modules"));
+  syncRow->addWidget(ignoreEdit_, 1);
+
+  syncRow->addSpacing(8);
+
+  syncCountLabel_ = new QLabel(QStringLiteral("待同步 0 项"), toolbar_);
+  syncCountLabel_->setProperty("dim", true);
+  syncRow->addWidget(syncCountLabel_);
+
+  syncButton_ = new QPushButton(QStringLiteral("同步…"), toolbar_);
+  syncButton_->setEnabled(false);
+  syncButton_->setToolTip(QStringLiteral("预览并执行已标记的同步操作"));
+  syncRow->addWidget(syncButton_);
+
+  toolbarLayout->addLayout(syncRow);
 
   splitter_ = new QSplitter(Qt::Horizontal, central);
   splitter_->setHandleWidth(6);
@@ -234,7 +520,7 @@ void MainWindow::buildUi() {
   splitter_->setStretchFactor(1, 1);
   splitter_->setSizes(QList<int>{640, 640});
 
-  outer->addWidget(toolbar, 0);
+  outer->addWidget(toolbar_, 0);
   outer->addWidget(splitter_, 1);
   setCentralWidget(central);
 
@@ -246,26 +532,41 @@ void MainWindow::buildUi() {
   statsLabel_ = new QLabel(bar);
   statsLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
+  cancelSyncButton_ = new QPushButton(QStringLiteral("取消同步"), bar);
+  cancelSyncButton_->setToolTip(QStringLiteral("取消尚未执行的同步操作"));
+  cancelSyncButton_->setVisible(false);
+
   progressBar_ = new QProgressBar(bar);
   progressBar_->setRange(0, 0);  // indeterminate while scanning
   progressBar_->setTextVisible(false);
-  progressBar_->setFixedWidth(150);
+  progressBar_->setFixedWidth(kProgressBarWidth);
   progressBar_->setVisible(false);
 
   bar->addPermanentWidget(countsLabel_);
   bar->addPermanentWidget(statsLabel_);
+  bar->addPermanentWidget(cancelSyncButton_);
   bar->addPermanentWidget(progressBar_);
   bar->showMessage(QStringLiteral("选择左右文件夹后点击“对比”"));
 
   swapButton_->setCursor(Qt::PointingHandCursor);
   compareButton_->setCursor(Qt::PointingHandCursor);
   refreshButton_->setCursor(Qt::PointingHandCursor);
+
+  // Del / Ctrl+Left / Ctrl+Right must keep editing text instead of triggering
+  // the window-level mark shortcuts; see eventFilter().
+  for (QLineEdit* edit : {leftPathEdit_, rightPathEdit_, ignoreEdit_}) {
+    edit->installEventFilter(this);
+  }
 }
 
 void MainWindow::connectSignals() {
+  createMarkActions();
+
   connect(compareButton_, &QPushButton::clicked, this, &MainWindow::startCompare);
   connect(refreshButton_, &QPushButton::clicked, this, &MainWindow::startCompare);
   connect(swapButton_, &QPushButton::clicked, this, &MainWindow::swapPaths);
+  connect(syncButton_, &QPushButton::clicked, this, &MainWindow::openSyncPreview);
+  connect(cancelSyncButton_, &QPushButton::clicked, this, &MainWindow::cancelSync);
 
   connect(browseLeftButton_, &QPushButton::clicked, this,
           [this]() { browseInto(leftPathEdit_, QStringLiteral("选择左侧文件夹")); });
@@ -274,9 +575,30 @@ void MainWindow::connectSignals() {
 
   connect(leftPathEdit_, &QLineEdit::returnPressed, this, &MainWindow::startCompare);
   connect(rightPathEdit_, &QLineEdit::returnPressed, this, &MainWindow::startCompare);
+  connect(ignoreEdit_, &QLineEdit::returnPressed, this, &MainWindow::startCompare);
 
   connect(differencesOnlyCheck_, &QCheckBox::toggled, this,
           &MainWindow::applyDifferenceFilter);
+
+  connect(model_, &FolderCompareModel::marksChanged, this, &MainWindow::updateSyncUi);
+  connect(model_, &FolderCompareModel::modelReset, this, [this]() {
+    updateMarkActions();
+  });
+
+  // Mark actions follow the selection of whichever pane has the focus.
+  connect(leftView_->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+          [this](const QItemSelection&, const QItemSelection&) { updateMarkActions(); });
+  connect(rightView_->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+          [this](const QItemSelection&, const QItemSelection&) { updateMarkActions(); });
+
+  // Context menu with the same actions, on either tree.
+  const auto installMarkMenu = [this](QTreeView* view) {
+    view->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(view, &QWidget::customContextMenuRequested, this,
+            [this, view](const QPoint& position) { showMarkMenu(view, position); });
+  };
+  installMarkMenu(leftView_);
+  installMarkMenu(rightView_);
 
   // The panes must scroll together, otherwise rows stop lining up.
   const auto mirrorScroll = [this](QTreeView* from, QTreeView* to) {
@@ -308,6 +630,47 @@ void MainWindow::connectSignals() {
   };
   mirrorExpansion(leftView_, rightView_);
   mirrorExpansion(rightView_, leftView_);
+}
+
+void MainWindow::createMarkActions() {
+  const auto makeMarkAction = [this](const QString& text, const QKeySequence& shortcut,
+                                     sc::fs::SyncAction action) -> QAction* {
+    auto* markAction = new QAction(text, this);
+    if (!shortcut.isEmpty()) markAction->setShortcut(shortcut);
+    connect(markAction, &QAction::triggered, this,
+            [this, action]() { applyMarkAction(action); });
+    addAction(markAction);  // window-level shortcut
+    return markAction;
+  };
+
+  copyToRightAction_ = makeMarkAction(QStringLiteral("复制到右侧"),
+                                      QKeySequence(Qt::CTRL | Qt::Key_Right),
+                                      sc::fs::SyncAction::CopyToRight);
+  copyToLeftAction_ = makeMarkAction(QStringLiteral("复制到左侧"),
+                                     QKeySequence(Qt::CTRL | Qt::Key_Left),
+                                     sc::fs::SyncAction::CopyToLeft);
+  deleteLeftAction_ =
+      makeMarkAction(QStringLiteral("删除左侧"), QKeySequence(), sc::fs::SyncAction::DeleteLeft);
+  deleteRightAction_ =
+      makeMarkAction(QStringLiteral("删除右侧"), QKeySequence(), sc::fs::SyncAction::DeleteRight);
+
+  clearMarksAction_ = new QAction(QStringLiteral("清除标记"), this);
+  clearMarksAction_->setShortcut(QKeySequence::Delete);
+  connect(clearMarksAction_, &QAction::triggered, this, [this]() { clearMarksInSelection(); });
+  addAction(clearMarksAction_);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (event->type() == QEvent::ShortcutOverride) {
+    const int key = static_cast<QKeyEvent*>(event)->key();
+    if (key == Qt::Key_Delete || key == Qt::Key_Left || key == Qt::Key_Right) {
+      // Accepting the override suppresses the window shortcut so the text
+      // editor keeps its normal Del / Ctrl+Left / Ctrl+Right behaviour.
+      event->accept();
+      return true;
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
 }
 
 // --- actions ---------------------------------------------------------------
@@ -350,8 +713,20 @@ sc::fs::CompareMode MainWindow::currentMode() const {
   return sc::fs::CompareMode::Fast;
 }
 
+std::vector<std::string> MainWindow::ignoreRules() const {
+  std::vector<std::string> rules;
+  if (ignoreEdit_ == nullptr) return rules;
+  const QStringList parts = ignoreEdit_->text().split(QLatin1Char(';'), Qt::SkipEmptyParts);
+  for (const QString& raw : parts) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) continue;
+    rules.push_back(trimmed.toStdString());  // UTF-8
+  }
+  return rules;
+}
+
 void MainWindow::startCompare() {
-  if (scanning_) return;
+  if (scanning_ || syncing_) return;
 
   const QString leftText = leftPathEdit_->text().trimmed();
   const QString rightText = rightPathEdit_->text().trimmed();
@@ -370,14 +745,19 @@ void MainWindow::startCompare() {
   options.ignoreCase = true;
   options.mtimeToleranceSeconds = 2;
   options.threads = 0;
+  options.rules.exclude = ignoreRules();
 
   const std::filesystem::path leftPath(leftText.toStdWString());
   const std::filesystem::path rightPath(rightText.toStdWString());
+  job->leftRoot = leftPath;
+  job->rightRoot = rightPath;
 
   scanning_ = true;
   cancelRequested_.store(false, std::memory_order_relaxed);
   compareButton_->setEnabled(false);
   refreshButton_->setEnabled(false);
+  updateSyncUi();
+  updateMarkActions();
   progressBar_->setVisible(true);
   progressBar_->setRange(0, 0);
   setCountsText(QString());
@@ -410,6 +790,9 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   compareButton_->setEnabled(true);
   refreshButton_->setEnabled(true);
   statusBar()->clearMessage();
+  if (closing_) return;
+  updateSyncUi();
+  updateMarkActions();
 
   if (!job) {
     setStatsText(QStringLiteral("对比失败"));
@@ -435,6 +818,11 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   const std::uint64_t scannedFiles =
       summary.total > 0 ? summary.total : static_cast<std::uint64_t>(job->result->size());
 
+  // Remember the roots of the result actually on screen; sync works on those,
+  // never on whatever the edits contain later.
+  compareLeftRoot_ = job->leftRoot;
+  compareRightRoot_ = job->rightRoot;
+
   model_->setResult(std::move(job->result));
   leftView_->expandToDepth(0);
   rightView_->expandToDepth(0);
@@ -455,6 +843,7 @@ void MainWindow::applyDifferenceFilter(bool enabled) {
   leftView_->expandToDepth(0);
   rightView_->expandToDepth(0);
   updateCountsText();
+  updateMarkActions();
 }
 
 void MainWindow::updateCountsText() {
@@ -479,8 +868,358 @@ void MainWindow::setStatsText(const QString& text) { statsLabel_->setText(text);
 
 void MainWindow::setCountsText(const QString& text) { countsLabel_->setText(text); }
 
+// --- marking ---------------------------------------------------------------
+
+QTreeView* MainWindow::activeView() const {
+  for (QWidget* widget = QApplication::focusWidget(); widget != nullptr;
+       widget = widget->parentWidget()) {
+    if (widget == leftView_) return leftView_;
+    if (widget == rightView_) return rightView_;
+  }
+  // Neither pane has the focus (a toolbar button does, for instance): the left
+  // pane is the one the sync column is visible in.
+  return leftView_;
+}
+
+std::vector<std::uint32_t> MainWindow::selectedEntries(QTreeView* view) const {
+  std::vector<std::uint32_t> entries;
+  if (view == nullptr || view->selectionModel() == nullptr) return entries;
+  const QModelIndexList rows = view->selectionModel()->selectedRows(0);
+  entries.reserve(static_cast<std::size_t>(rows.size()));
+  for (const QModelIndex& row : rows) {
+    if (!row.isValid()) continue;
+    entries.push_back(static_cast<std::uint32_t>(row.internalId()));
+  }
+  return entries;
+}
+
+bool MainWindow::entrySupportsAction(std::uint32_t entryIndex,
+                                     sc::fs::SyncAction action) const {
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr || entryIndex >= result->size()) return false;
+  const sc::fs::Entry& entry = result->at(entryIndex);
+  switch (action) {
+    case sc::fs::SyncAction::CopyToRight:
+    case sc::fs::SyncAction::DeleteLeft:
+      return entry.hasL;
+    case sc::fs::SyncAction::CopyToLeft:
+    case sc::fs::SyncAction::DeleteRight:
+      return entry.hasR;
+    case sc::fs::SyncAction::None:
+      return false;
+  }
+  return false;
+}
+
+void MainWindow::showMarkMenu(QTreeView* view, const QPoint& position) {
+  if (view == nullptr || !model_->hasResult()) return;
+
+  // Right-clicking a row outside the selection makes that row the selection,
+  // which matches what every file manager does.
+  const QModelIndex index = view->indexAt(position);
+  if (index.isValid()) {
+    const QModelIndex row = index.siblingAtColumn(0);
+    if (!view->selectionModel()->isSelected(row)) {
+      view->selectionModel()->setCurrentIndex(
+          row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+  }
+  view->setFocus(Qt::PopupFocusReason);
+
+  markContextView_ = view;
+  updateMarkActions(view);
+
+  QMenu menu(this);
+  menu.addAction(copyToRightAction_);
+  menu.addAction(copyToLeftAction_);
+  menu.addSeparator();
+  menu.addAction(deleteLeftAction_);
+  menu.addAction(deleteRightAction_);
+  menu.addSeparator();
+  menu.addAction(clearMarksAction_);
+  menu.exec(view->viewport()->mapToGlobal(position));
+
+  markContextView_ = nullptr;
+  updateMarkActions();
+}
+
+void MainWindow::applyMarkAction(sc::fs::SyncAction action) {
+  if (scanning_ || syncing_ || !model_->hasResult()) return;
+  QTreeView* view = markContextView_ != nullptr ? markContextView_ : activeView();
+  if (view == nullptr) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  for (const std::uint32_t entryIndex : selectedEntries(view)) {
+    if (entryIndex >= result->size()) continue;
+    if (result->at(entryIndex).kind == sc::fs::EntryKind::Directory) {
+      // A directory selection stands for its whole subtree: every file below it
+      // inherits the action, the nested directories themselves are not marked.
+      markSubtreeFiles(entryIndex, action);
+    } else if (entrySupportsAction(entryIndex, action)) {
+      model_->setMark(entryIndex, action);
+    }
+  }
+  updateMarkActions();
+}
+
+void MainWindow::clearMarksInSelection() {
+  if (scanning_ || syncing_ || !model_->hasResult()) return;
+  QTreeView* view = markContextView_ != nullptr ? markContextView_ : activeView();
+  if (view == nullptr) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  for (const std::uint32_t entryIndex : selectedEntries(view)) {
+    if (entryIndex >= result->size()) continue;
+    if (result->at(entryIndex).kind == sc::fs::EntryKind::Directory) {
+      clearSubtreeMarks(entryIndex);
+    } else {
+      model_->setMark(entryIndex, sc::fs::SyncAction::None);
+    }
+  }
+  updateMarkActions();
+}
+
+bool MainWindow::markSubtreeFiles(std::uint32_t entryIndex, sc::fs::SyncAction action) {
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr || entryIndex >= result->size()) return false;
+
+  bool changed = false;
+  std::vector<std::uint32_t> stack;
+  stack.push_back(entryIndex);
+  while (!stack.empty()) {
+    const std::uint32_t index = stack.back();
+    stack.pop_back();
+    if (index >= result->size()) continue;
+    const sc::fs::Entry& entry = result->at(index);
+
+    if (index != entryIndex && entry.kind != sc::fs::EntryKind::Directory) {
+      if (entrySupportsAction(index, action)) {
+        model_->setMark(index, action);
+        changed = true;
+      }
+      continue;
+    }
+    // Directories (including the originally selected one) are traversed but not
+    // marked: plan_sync() only accepts file marks.
+    const std::size_t children = result->children_count(entry);
+    const std::uint32_t* childIndices = result->children_begin(entry);
+    for (std::size_t i = 0; i < children; ++i) {
+      if (childIndices[i] < result->size()) stack.push_back(childIndices[i]);
+    }
+  }
+  return changed;
+}
+
+void MainWindow::clearSubtreeMarks(std::uint32_t entryIndex) {
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr || entryIndex >= result->size()) return;
+
+  std::vector<std::uint32_t> stack;
+  stack.push_back(entryIndex);
+  while (!stack.empty()) {
+    const std::uint32_t index = stack.back();
+    stack.pop_back();
+    if (index >= result->size()) continue;
+    model_->setMark(index, sc::fs::SyncAction::None);  // no-op when not marked
+    const sc::fs::Entry& entry = result->at(index);
+    if (entry.kind != sc::fs::EntryKind::Directory) continue;
+    const std::size_t children = result->children_count(entry);
+    const std::uint32_t* childIndices = result->children_begin(entry);
+    for (std::size_t i = 0; i < children; ++i) {
+      if (childIndices[i] < result->size()) stack.push_back(childIndices[i]);
+    }
+  }
+}
+
+bool MainWindow::canClearAnySelected(QTreeView* view) const {
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return false;
+  std::vector<std::uint32_t> stack;
+  for (const std::uint32_t entryIndex : selectedEntries(view)) {
+    if (entryIndex >= result->size()) continue;
+    stack.push_back(entryIndex);
+  }
+  while (!stack.empty()) {
+    const std::uint32_t index = stack.back();
+    stack.pop_back();
+    if (index >= result->size()) continue;
+    if (model_->markOf(index) != sc::fs::SyncAction::None) return true;
+    const sc::fs::Entry& entry = result->at(index);
+    if (entry.kind != sc::fs::EntryKind::Directory) continue;
+    const std::size_t children = result->children_count(entry);
+    const std::uint32_t* childIndices = result->children_begin(entry);
+    for (std::size_t i = 0; i < children; ++i) {
+      if (childIndices[i] < result->size()) stack.push_back(childIndices[i]);
+    }
+  }
+  return false;
+}
+
+void MainWindow::updateMarkActions(QTreeView* view) {
+  QAction* const actions[] = {copyToRightAction_, copyToLeftAction_, deleteLeftAction_,
+                              deleteRightAction_, clearMarksAction_};
+  const bool ready = !scanning_ && !syncing_ && model_->hasResult();
+  if (!ready) {
+    for (QAction* action : actions) {
+      if (action != nullptr) action->setEnabled(false);
+    }
+    return;
+  }
+
+  QTreeView* target = view != nullptr ? view : activeView();
+  const std::vector<std::uint32_t> entries = selectedEntries(target);
+  const auto supportsAll = [this, &entries](sc::fs::SyncAction action) {
+    if (entries.empty()) return false;
+    for (const std::uint32_t entryIndex : entries) {
+      if (!entrySupportsAction(entryIndex, action)) return false;
+    }
+    return true;
+  };
+
+  copyToRightAction_->setEnabled(supportsAll(sc::fs::SyncAction::CopyToRight));
+  copyToLeftAction_->setEnabled(supportsAll(sc::fs::SyncAction::CopyToLeft));
+  deleteLeftAction_->setEnabled(supportsAll(sc::fs::SyncAction::DeleteLeft));
+  deleteRightAction_->setEnabled(supportsAll(sc::fs::SyncAction::DeleteRight));
+  clearMarksAction_->setEnabled(!entries.empty() && canClearAnySelected(target));
+}
+
+void MainWindow::updateSyncUi() {
+  const std::size_t count = model_ != nullptr ? model_->markedCount() : 0;
+  if (syncCountLabel_ != nullptr) {
+    syncCountLabel_->setText(QStringLiteral("待同步 %1 项").arg(grouped(count)));
+  }
+  if (syncButton_ != nullptr) {
+    syncButton_->setEnabled(count > 0 && !scanning_ && !syncing_);
+  }
+}
+
+// --- sync ------------------------------------------------------------------
+
+void MainWindow::openSyncPreview() {
+  if (scanning_ || syncing_ || !model_->hasResult()) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  const sc::fs::SyncPlan plan = sc::fs::plan_sync(*result, model_->marks());
+  if (plan.ops.empty() && plan.issues.empty()) {
+    QMessageBox::information(this, QStringLiteral("同步"),
+                             QStringLiteral("没有标记任何可同步的条目。"));
+    return;
+  }
+  if (!confirmSyncPlan(this, plan)) return;
+  runSync(plan.ops);
+}
+
+void MainWindow::runSync(std::vector<sc::fs::SyncOp> ops) {
+  if (syncing_ || scanning_ || ops.empty()) return;
+  if (compareLeftRoot_.empty() || compareRightRoot_.empty()) {
+    QMessageBox::warning(this, QStringLiteral("同步"),
+                         QStringLiteral("还没有完成过一次对比，无法同步。"));
+    return;
+  }
+
+  auto job = std::make_shared<SyncJob>();
+  job->ops = std::move(ops);
+  job->leftRoot = compareLeftRoot_;
+  job->rightRoot = compareRightRoot_;
+
+  syncCancelRequested_.store(false, std::memory_order_relaxed);
+  syncing_ = true;
+  toolbar_->setEnabled(false);
+  updateSyncUi();
+  updateMarkActions();
+  progressBar_->setVisible(true);
+  progressBar_->setRange(0, 0);
+  cancelSyncButton_->setVisible(true);
+  cancelSyncButton_->setEnabled(true);
+  setStatsText(QStringLiteral("正在同步… 0 / %1").arg(grouped(job->ops.size())));
+  statusBar()->showMessage(
+      QStringLiteral("正在同步 %1 项…").arg(grouped(job->ops.size())));
+
+  try {
+    syncWorker_ = std::thread([this, job]() {
+      SyncProgressSinkImpl sink(this);
+      sc::fs::SyncOptions options;
+      options.useRecycleBin = true;
+      options.preserveTimestamps = true;
+      try {
+        job->report = sc::fs::execute_sync(job->leftRoot, job->rightRoot, job->ops, options, sink);
+      } catch (const std::exception& error) {
+        job->error = error.what() != nullptr ? error.what() : "unknown error";
+      } catch (...) {
+        job->error = "unknown error";
+      }
+      QMetaObject::invokeMethod(
+          this, [this, job]() { finishSync(job); }, Qt::QueuedConnection);
+    });
+  } catch (const std::exception& error) {
+    syncing_ = false;
+    toolbar_->setEnabled(true);
+    progressBar_->setVisible(false);
+    progressBar_->setRange(0, 0);
+    cancelSyncButton_->setVisible(false);
+    statusBar()->clearMessage();
+    updateSyncUi();
+    updateMarkActions();
+    QMessageBox::warning(this, QStringLiteral("同步失败"),
+                         QString::fromStdString(std::string("无法启动同步线程: ") + error.what()));
+  }
+}
+
+void MainWindow::updateSyncProgress(std::uint32_t done, std::uint32_t total) {
+  if (!syncing_) return;
+  setStatsText(QStringLiteral("正在同步… %1 / %2").arg(grouped(done), grouped(total)));
+}
+
+void MainWindow::cancelSync() {
+  if (!syncing_) return;
+  syncCancelRequested_.store(true, std::memory_order_relaxed);
+  cancelSyncButton_->setEnabled(false);
+  statusBar()->showMessage(QStringLiteral("正在取消同步…"));
+}
+
+void MainWindow::finishSync(const std::shared_ptr<SyncJob>& job) {
+  if (syncWorker_.joinable()) syncWorker_.join();
+  syncing_ = false;
+  syncCancelRequested_.store(false, std::memory_order_relaxed);
+  progressBar_->setVisible(false);
+  progressBar_->setRange(0, 0);
+  cancelSyncButton_->setVisible(false);
+  cancelSyncButton_->setEnabled(true);
+  statusBar()->clearMessage();
+  if (closing_) return;
+
+  toolbar_->setEnabled(true);
+  updateSyncUi();
+  updateMarkActions();
+
+  if (!job) {
+    setStatsText(QStringLiteral("同步失败"));
+    return;
+  }
+  if (!job->error.empty()) {
+    setStatsText(QStringLiteral("同步失败"));
+    QMessageBox::warning(this, QStringLiteral("同步失败"), QString::fromStdString(job->error));
+    startCompare();
+    return;
+  }
+
+  showSyncResultDialog(this, job->report);
+  model_->clearMarks();
+  // The tree still shows the pre-sync state; compare again so the result
+  // reflects what just happened on disk.
+  startCompare();
+}
+
+// --- window ----------------------------------------------------------------
+
 void MainWindow::closeEvent(QCloseEvent* event) {
+  closing_ = true;
   cancelRequested_.store(true, std::memory_order_relaxed);
+  syncCancelRequested_.store(true, std::memory_order_relaxed);
   if (worker_.joinable()) worker_.join();
+  if (syncWorker_.joinable()) syncWorker_.join();
   QMainWindow::closeEvent(event);
 }
