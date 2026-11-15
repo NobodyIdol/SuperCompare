@@ -53,3 +53,6 @@ tests/tmp/
 
 # ---- tool logs ----
 *.log
+
+# ---- Packaged output ----
+dist/
