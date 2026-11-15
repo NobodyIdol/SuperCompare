@@ -33,6 +33,12 @@ if(SUPERCOMPARE_WARNINGS_AS_ERRORS)
   endif()
 endif()
 
+# Make MinGW binaries self-contained: without this, every executable needs
+# libstdc++-6.dll / libgcc_s_seh-1.dll / libwinpthread-1.dll on PATH.
+if(MINGW)
+  add_link_options(-static -static-libgcc -static-libstdc++)
+endif()
+
 add_subdirectory(src/core)
 add_subdirectory(src/cli)
 

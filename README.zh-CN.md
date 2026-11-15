@@ -21,6 +21,37 @@
 - [ ] **M4** 大文件流式后端、`.xls` 旧格式、安装包与"关于"页
 - [ ] 更晚：三方合并、二进制与图片对比
 
+## 构建
+
+需要 CMake 3.24+ 和一个支持 C++20 的编译器。Qt 6.5+ 只用于桌面界面；命令行、
+核心库和单元测试不依赖 Qt 也能构建。
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=<Qt 安装路径>
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Windows 上用 `scripts/` 里的脚本安装（全部为用户级，不需要管理员权限）：
+
+```powershell
+.\scripts\setup-dev.ps1      # 安装 CMake、Ninja、Qt 6.8
+. .\scripts\env.ps1          # 当前终端加入 PATH
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+      -DCMAKE_PREFIX_PATH=D:\Qt\6.8.3\mingw_64
+cmake --build build
+```
+
+### 运行
+
+```bash
+supercompare-cli --left 路径\v1 --right 路径\v2 --list
+supercompare-ui  --left 路径\v1 --right 路径\v2
+```
+
+`supercompare-cli --exit-code` 在两侧存在差异时返回 1，便于脚本和 CI 使用。
+
 ## 设计文档
 
 - [docs/DESIGN.md](docs/DESIGN.md)（中文）——基础设计：定位、架构、引擎选型、UI 令牌、性能预算与里程碑。持续演进的活文档，难以回退的架构决策都附有理由。

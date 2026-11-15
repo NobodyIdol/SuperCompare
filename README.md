@@ -29,6 +29,39 @@ column, changed from what to what*, not a whole row smeared red.
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
 - [ ] Later: three-way merge, binary and image comparison
 
+## Building
+
+Requirements: CMake 3.24+, a C++20 compiler. Qt 6.5+ is only needed for the
+desktop UI; the CLI, the core library and the tests build without it.
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH=<path-to-qt-kit>
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+On Windows the helper scripts install everything user-scoped (no administrator
+rights):
+
+```powershell
+.\scripts\setup-dev.ps1      # CMake, Ninja, Qt 6.8 via aqtinstall
+. .\scripts\env.ps1          # put them on PATH for this shell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+      -DCMAKE_PREFIX_PATH=D:\Qt\6.8.3\mingw_64
+cmake --build build
+```
+
+### Running
+
+```bash
+supercompare-cli --left path\to\v1 --right path\to\v2 --list
+supercompare-ui  --left path\to\v1 --right path\to\v2
+```
+
+`supercompare-cli --exit-code` returns 1 when the trees differ, which makes it
+usable in scripts and CI.
+
 ## Design
 
 The base design — scope, architecture, engines, UI tokens, performance
