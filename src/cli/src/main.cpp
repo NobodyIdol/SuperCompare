@@ -7,6 +7,8 @@
 
 #include "supercompare/fs/scanner.hpp"
 #include "supercompare/fs/sync.hpp"
+#include "supercompare/text/diff.hpp"
+#include "supercompare/text/document.hpp"
 #include "supercompare/version.hpp"
 
 namespace {
@@ -199,9 +201,48 @@ int main(int argc, char** argv) {
 
   SilentSink sink;
   try {
+    const std::filesystem::path left_path(options.left);
+    const std::filesystem::path right_path(options.right);
+
+    // Two files: text diff instead of a tree walk.
+    std::error_code kind_ec;
+    if (std::filesystem::is_regular_file(left_path, kind_ec) &&
+        std::filesystem::is_regular_file(right_path, kind_ec)) {
+      const auto begin = std::chrono::steady_clock::now();
+      const sc::text::TextDocument left_doc = sc::text::TextDocument::load(left_path);
+      const sc::text::TextDocument right_doc = sc::text::TextDocument::load(right_path);
+      const sc::text::TextDiff text_diff = sc::text::diff(left_doc, right_doc);
+      const double ms = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - begin)
+                            .count();
+
+      std::printf("lines %zu vs %zu | changed %u | added %u | removed %u\n",
+                  left_doc.line_count(), right_doc.line_count(), text_diff.changed,
+                  text_diff.added, text_diff.removed);
+      std::printf("diffed in %.0f ms%s\n", ms, text_diff.approximate ? " (approximate)" : "");
+
+      if (options.list) {
+        for (const auto& row : text_diff.rows) {
+          if (row.kind == sc::text::RowKind::Same) {
+            continue;
+          }
+          std::printf("  %s L%u R%u\n",
+                      row.kind == sc::text::RowKind::Changed   ? "CHANGED"
+                      : row.kind == sc::text::RowKind::LeftOnly ? "REMOVED"
+                                                                : "ADDED",
+                      row.left == sc::text::kNoLine ? 0u : row.left + 1,
+                      row.right == sc::text::kNoLine ? 0u : row.right + 1);
+        }
+      }
+
+      if (options.exitCode) {
+        return text_diff.difference_count() == 0 ? 0 : 1;
+      }
+      return 0;
+    }
+
     const sc::fs::ScanResult result =
-        sc::fs::compare(std::filesystem::path(options.left), std::filesystem::path(options.right),
-                        scan, sink);
+        sc::fs::compare(left_path, right_path, scan, sink);
 
     int differences = 0;
     walk(result, result.root(), std::string{}, options.list, differences);

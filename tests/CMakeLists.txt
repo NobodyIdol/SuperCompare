@@ -15,6 +15,7 @@ add_executable(supercompare_tests
   unit/path_compare_test.cpp
   unit/path_arena_test.cpp
   unit/filter_test.cpp
+  unit/text_test.cpp
   integration/scan_test.cpp
   integration/sync_test.cpp
 )

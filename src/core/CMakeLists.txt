@@ -9,6 +9,8 @@ add_library(supercompare_core STATIC
   src/fs/scan_result.cpp
   src/fs/scanner.cpp
   src/fs/sync.cpp
+  src/text/document.cpp
+  src/text/diff.cpp
 )
 
 add_library(SuperCompare::core ALIAS supercompare_core)
