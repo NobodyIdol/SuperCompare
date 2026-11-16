@@ -15,6 +15,8 @@ namespace {
 
 constexpr std::size_t kKeyScanRows = 50000;
 constexpr double kKeyOverlapThreshold = 0.8;
+/// Sentinel for "this row does not exist on that side", matching diff.hpp.
+constexpr int kNoRow = -1;
 
 std::string normalize(std::string_view text, const TableOptions& options) {
   std::size_t begin = 0;
@@ -340,13 +342,13 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
           ++result.summary.rowsChanged;
         }
       } else {
-        emit_row(r, 0, RowKind::LeftOnly);
+        emit_row(r, kNoRow, RowKind::LeftOnly);
         ++result.summary.rowsRemoved;
       }
     }
     for (std::size_t r = right_start; r < right_rows; ++r) {
       if (!right_used[r]) {
-        emit_row(0, r, RowKind::RightOnly);
+        emit_row(kNoRow, r, RowKind::RightOnly);
         ++result.summary.rowsAdded;
       }
     }
@@ -412,11 +414,11 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
         }
       }
       for (std::size_t k = paired; k < left_end - left_cursor; ++k) {
-        emit_row(left_cursor + k, 0, RowKind::LeftOnly);
+        emit_row(left_cursor + k, kNoRow, RowKind::LeftOnly);
         ++result.summary.rowsRemoved;
       }
       for (std::size_t k = paired; k < right_end - right_cursor; ++k) {
-        emit_row(0, right_cursor + k, RowKind::RightOnly);
+        emit_row(kNoRow, right_cursor + k, RowKind::RightOnly);
         ++result.summary.rowsAdded;
       }
     };
@@ -428,6 +430,13 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
       right_cursor = anchor.second + 1;
     }
     emit_gap(left_rows, right_rows);
+
+    // Without a key the alignment is a heuristic; tell the UI when it had to
+    // lean on positional pairing because few rows matched by content.
+    const std::size_t data_rows = std::min(left_rows - left_start, right_rows - right_start);
+    if (data_rows > 0 && chain.size() * 2 < data_rows) {
+      result.approximate = true;
+    }
   }
 
   return result;

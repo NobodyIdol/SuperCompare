@@ -135,6 +135,11 @@ TEST_CASE("rows are aligned by key when a row is inserted", "[table]") {
   CHECK(diff.summary.rowsChanged == 0);
   CHECK(count_rows(diff, RowKind::RightOnly) == 1);
   CHECK(count_rows(diff, RowKind::Same) == 3);
+  for (const auto& row : diff.rows) {
+    if (row.kind == RowKind::RightOnly) {
+      CHECK(row.left == -1);
+    }
+  }
 }
 
 TEST_CASE("a removed row is reported as left only", "[table]") {
@@ -144,6 +149,12 @@ TEST_CASE("a removed row is reported as left only", "[table]") {
 
   CHECK(diff.summary.rowsRemoved == 1);
   CHECK(count_rows(diff, RowKind::LeftOnly) == 1);
+  // The missing side must be -1, not 0: index 0 is a real row.
+  for (const auto& row : diff.rows) {
+    if (row.kind == RowKind::LeftOnly) {
+      CHECK(row.right == -1);
+    }
+  }
 }
 
 TEST_CASE("an added column shows up on the right only", "[table]") {
