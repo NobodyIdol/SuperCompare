@@ -10,8 +10,19 @@ notices intact and pass them on to anyone we distribute a build to.
 
 ## Current inventory
 
-_None at this time._ SuperCompare does not yet include any third-party
-component.
+| Component | Version | License | Upstream | How it ships | NOTICE required |
+| --------- | ------- | ------- | -------- | ------------ | --------------- |
+| Qt (Core, Gui, Widgets) | 6.8.3 | LGPL-3.0 (dynamic linking only) | https://www.qt.io/ | runtime DLLs next to the executable | no, but the LGPL text ships with the build and Qt stays replaceable |
+| pugixml | 1.16 | MIT | https://github.com/zeux/pugixml | vendored in `third-party/pugixml` | no |
+| miniz | 3.1.2 | MIT / public domain | https://github.com/richgel999/miniz | vendored in `third-party/miniz` (zip reading for xlsx) | no |
+
+Development-only, never distributed, so deliberately absent from the table:
+Catch2 v3.7.1 (BSL-1.0), fetched by CMake at configure time.
+
+Qt is linked **dynamically** and never modified: the LGPL permits that for a
+work under any license, provided recipients can replace the Qt libraries. The
+Windows package ships Qt's own DLLs, its license file and a written offer
+covering the corresponding sources.
 
 ## How to add an entry
 
