@@ -14,6 +14,10 @@ qt_add_executable(supercompare-ui
   src/MainWindow.h
   src/FolderCompareModel.cpp
   src/FolderCompareModel.h
+  src/DetailWindow.cpp
+  src/DetailWindow.h
+  src/DiffTextView.cpp
+  src/DiffTextView.h
   src/theme.cpp
   src/theme.h
 )

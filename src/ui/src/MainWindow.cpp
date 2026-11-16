@@ -48,6 +48,7 @@
 #include "supercompare/util/progress.hpp"
 
 #include "FolderCompareModel.h"
+#include "DetailWindow.h"
 
 namespace {
 
@@ -600,6 +601,14 @@ void MainWindow::connectSignals() {
   installMarkMenu(leftView_);
   installMarkMenu(rightView_);
 
+  // Double-clicking a file row opens its text detail window. Directories keep
+  // the view's built-in double-click expansion; openDetailWindow() ignores them.
+  const auto installDetailOpen = [this](QTreeView* view) {
+    connect(view, &QTreeView::doubleClicked, this, &MainWindow::openDetailWindow);
+  };
+  installDetailOpen(leftView_);
+  installDetailOpen(rightView_);
+
   // The panes must scroll together, otherwise rows stop lining up.
   const auto mirrorScroll = [this](QTreeView* from, QTreeView* to) {
     connect(from->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, to](int value) {
@@ -698,6 +707,77 @@ void MainWindow::startComparison(const QString& left, const QString& right) {
   leftPathEdit_->setCursorPosition(0);
   rightPathEdit_->setCursorPosition(0);
   startCompare();
+}
+
+void MainWindow::openDetailWindow(const QModelIndex& index) {
+  if (!index.isValid() || model_ == nullptr || !model_->hasResult()) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  const auto entryIndex = static_cast<std::uint32_t>(index.internalId());
+  if (entryIndex >= result->size()) return;
+  const sc::fs::Entry& entry = result->at(entryIndex);
+  if (entry.kind == sc::fs::EntryKind::Directory) {
+    // The tree view already toggles expansion on double-click; opening a window
+    // for a directory would swallow that behaviour.
+    return;
+  }
+  const QString relativePath = model_->pathOf(index);
+  if (relativePath.isEmpty()) return;
+  if (compareLeftRoot_.empty() || compareRightRoot_.empty()) return;
+
+  const QString leftRoot = QString::fromStdWString(compareLeftRoot_.wstring());
+  const QString rightRoot = QString::fromStdWString(compareRightRoot_.wstring());
+  const QString leftFile = entry.hasL
+                               ? QDir::toNativeSeparators(QDir(leftRoot).filePath(relativePath))
+                               : QString();
+  const QString rightFile = entry.hasR
+                                ? QDir::toNativeSeparators(QDir(rightRoot).filePath(relativePath))
+                                : QString();
+
+  // One window per double-click; the window deletes itself on close.
+  auto* detail = new DetailWindow(leftFile, rightFile, relativePath);
+  detail->show();
+}
+
+void MainWindow::openDetailForPath(const QString& relativePath) {
+  if (model_ == nullptr || !model_->hasResult()) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  // Walk the tree looking for the entry whose full path matches. The number of
+  // entries is bounded by the scan, and this only runs once per --open.
+  std::vector<std::uint32_t> stack{result->root()};
+  while (!stack.empty()) {
+    const std::uint32_t index = stack.back();
+    stack.pop_back();
+    const sc::fs::Entry& entry = result->at(index);
+    if (index != result->root() && entry.kind != sc::fs::EntryKind::Directory) {
+      QString built;
+      std::uint32_t cursor = index;
+      while (cursor != result->root() && cursor != sc::fs::kInvalidIndex) {
+        const sc::fs::Entry& node = result->at(cursor);
+        const std::string_view raw = result->name_of(node);
+        const QString name = QString::fromUtf8(raw.data(), static_cast<int>(raw.size()));
+        built = built.isEmpty() ? name : name + QLatin1Char('/') + built;
+        cursor = node.parent;
+      }
+      if (built.compare(relativePath, Qt::CaseInsensitive) == 0) {
+        const QString leftRoot = QString::fromStdWString(compareLeftRoot_.wstring());
+        const QString rightRoot = QString::fromStdWString(compareRightRoot_.wstring());
+        const QString leftFile =
+            entry.hasL ? QDir::toNativeSeparators(QDir(leftRoot).filePath(built)) : QString();
+        const QString rightFile =
+            entry.hasR ? QDir::toNativeSeparators(QDir(rightRoot).filePath(built)) : QString();
+        auto* detail = new DetailWindow(leftFile, rightFile, built);
+        detail->show();
+        return;
+      }
+    }
+    for (std::size_t i = 0; i < result->children_count(entry); ++i) {
+      stack.push_back(result->children_begin(entry)[i]);
+    }
+  }
 }
 
 sc::fs::CompareMode MainWindow::currentMode() const {
@@ -829,6 +909,13 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   updateCountsText();
   setStatsText(QStringLiteral("扫描 %1 个文件 / %2 s")
                    .arg(grouped(scannedFiles), QString::number(elapsedSeconds, 'f', 2)));
+
+  // --open <path>: used by the shell integration and by smoke tests.
+  if (!pendingDetailPath_.isEmpty()) {
+    const QString path = pendingDetailPath_;
+    pendingDetailPath_.clear();
+    openDetailForPath(path);
+  }
 }
 
 void MainWindow::updateProgress(std::uint64_t scanned) {

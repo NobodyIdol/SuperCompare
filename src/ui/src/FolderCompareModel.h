@@ -65,6 +65,10 @@ class FolderCompareModel final : public QAbstractItemModel {
   bool hasResult() const noexcept { return result_ != nullptr; }
   const sc::fs::ScanResult* result() const noexcept { return result_.get(); }
 
+  /// Path of the entry behind @p index relative to the comparison root, using
+  /// '/' separators ("a/b/c.txt"). Empty for an invalid index.
+  QString pathOf(const QModelIndex& index) const;
+
   // --- sync marks ----------------------------------------------------------
 
   /// Marks one entry. Silently ignored for an out-of-range index.

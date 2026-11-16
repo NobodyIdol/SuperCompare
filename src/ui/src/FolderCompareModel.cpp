@@ -162,6 +162,11 @@ void FolderCompareModel::recountMarks() {
   }
 }
 
+QString FolderCompareModel::pathOf(const QModelIndex& index) const {
+  if (result_ == nullptr || !index.isValid()) return {};
+  return pathOfEntry(entryOf(index));
+}
+
 void FolderCompareModel::setShowOnlyDifferences(bool enabled) {
   if (enabled == onlyDifferences_) return;
   onlyDifferences_ = enabled;

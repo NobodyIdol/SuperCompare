@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] — 2026-11-16
+
+The detail window. Double-click a file in either pane to see its text diff.
+
+![Text diff detail window](docs/images/v0.3-detail.png)
+
+### Added
+
+- **Text diff engine**: UTF-8 with BOM stripped, GB18030 converted when the bytes
+  are not valid UTF-8, CRLF/LF/CR all treated as one line break, binary files
+  detected. Line diff uses patience anchors with common prefix/suffix trimming.
+- **Detail window**: two virtualised, custom-painted panes with line numbers,
+  row tints by change kind and character-level highlighting of the differing
+  part of a changed line.
+- **Navigation**: F7 / Shift+F7 step through differences and wrap, with a
+  `第 N / M 处差异` counter; vertical scrolling is synchronised between panes and
+  can be switched off.
+- **`--open <path>`**: opens the detail window for a path once the comparison
+  finishes, which also makes the window scriptable.
+- CLI: two file arguments run a text diff.
+
+### Measured
+
+- 200k lines: 80 ms. 2M lines / 82 MB: 0.89 s.
+- 100k-line detail window: 138 ms to load and diff, 4 ms to first paint.
+
+### Known limitation
+
+- Files built from very few distinct lines (for example a 500k-line log cycling
+  through 50 messages) are aligned coarsely; the diff is flagged `approximate`.
+
 ## [0.2.0] — 2026-11-15
 
 Sync. The tool can now actually make two trees match.

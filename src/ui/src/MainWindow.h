@@ -22,6 +22,7 @@ class QComboBox;
 class QEvent;
 class QLabel;
 class QLineEdit;
+class QModelIndex;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
@@ -48,6 +49,11 @@ class MainWindow final : public QMainWindow {
   /// Used by the `--left/--right` command line options.
   void startComparison(const QString& left, const QString& right);
 
+  /// Opens the detail window for a path once the next scan finishes.
+  void setPendingDetailPath(const QString& relativePath) { pendingDetailPath_ = relativePath; }
+
+  void openDetailForPath(const QString& relativePath);
+
  protected:
   void closeEvent(QCloseEvent* event) override;
   /// Keeps Del / Ctrl+Left / Ctrl+Right usable inside the path and ignore edits:
@@ -72,6 +78,9 @@ class MainWindow final : public QMainWindow {
   void updateProgress(std::uint64_t scanned);
   void applyDifferenceFilter(bool enabled);
   void updateCountsText();
+
+  /// Opens the non-modal text detail window for one row of either tree.
+  void openDetailWindow(const QModelIndex& index);
 
   // --- marking -------------------------------------------------------------
 
@@ -135,6 +144,9 @@ class MainWindow final : public QMainWindow {
   /// (not the edits, which can be changed) so plan and execution agree.
   std::filesystem::path compareLeftRoot_;
   std::filesystem::path compareRightRoot_;
+
+  /// Set by --open, consumed once the scan has produced a model.
+  QString pendingDetailPath_;
 
   std::thread worker_;
   std::thread syncWorker_;
