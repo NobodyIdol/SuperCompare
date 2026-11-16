@@ -136,7 +136,7 @@ TextDocument TextDocument::from_text(std::string_view utf8) {
   return document;
 }
 
-TextDocument TextDocument::load(const std::filesystem::path& path, std::uint64_t max_bytes) {
+DecodedFile read_text_file(const std::filesystem::path& path, std::uint64_t max_bytes) {
   std::error_code ec;
   const std::uint64_t size = std::filesystem::file_size(path, ec);
   if (ec) {
@@ -156,21 +156,29 @@ TextDocument TextDocument::load(const std::filesystem::path& path, std::uint64_t
     raw.resize(static_cast<std::size_t>(in.gcount()));
   }
 
-  std::string text;
-  bool converted = false;
+  DecodedFile out;
+  out.truncated = size > max_bytes;
+
+  const std::size_t sniff = std::min<std::size_t>(raw.size(), 8192);
+  out.binary = raw.find('\0') != std::string::npos && raw.find('\0') < sniff;
+
   if (valid_utf8(raw)) {
-    text = std::move(raw);
+    out.text = std::move(raw);
   } else {
-    converted = gb18030_to_utf8(raw, text);
-    if (!converted) {
-      text = std::move(raw);
+    out.converted_gb18030 = gb18030_to_utf8(raw, out.text);
+    if (!out.converted_gb18030) {
+      out.text = std::move(raw);
     }
   }
+  return out;
+}
 
-  TextDocument document = from_text(text);
-  document.converted_ = converted;
-  document.truncated_ = size > max_bytes;
-  document.original_size_ = size;
+TextDocument TextDocument::load(const std::filesystem::path& path, std::uint64_t max_bytes) {
+  DecodedFile decoded = read_text_file(path, max_bytes);
+  TextDocument document = from_text(decoded.text);
+  document.converted_ = decoded.converted_gb18030;
+  document.truncated_ = decoded.truncated;
+  document.original_size_ = decoded.text.size();
   return document;
 }
 

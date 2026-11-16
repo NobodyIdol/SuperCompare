@@ -8,6 +8,20 @@
 
 namespace sc::text {
 
+/// Raw decoded text, for consumers that must not split on line breaks first
+/// (CSV cells can contain quoted newlines).
+struct DecodedFile {
+  std::string text;
+  bool converted_gb18030{false};
+  bool truncated{false};
+  bool binary{false};
+};
+
+/// Reads a file and normalises it to UTF-8: BOM stripped, GB18030 converted
+/// when the bytes are not valid UTF-8, NUL sniffing for binary detection.
+DecodedFile read_text_file(const std::filesystem::path& path,
+                           std::uint64_t max_bytes = 256ull << 20);
+
 /// A text file decoded to UTF-8 and split into lines.
 ///
 /// The content is kept in one buffer and indexed by offset, so a 100 MB file

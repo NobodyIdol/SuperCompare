@@ -11,6 +11,9 @@ add_library(supercompare_core STATIC
   src/fs/sync.cpp
   src/text/document.cpp
   src/text/diff.cpp
+  src/table/table_loader.cpp
+  src/table/table_dispatch.cpp
+  src/table/table_diff.cpp
 )
 
 add_library(SuperCompare::core ALIAS supercompare_core)
