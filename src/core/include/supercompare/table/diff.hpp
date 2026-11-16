@@ -49,13 +49,18 @@ struct TableDiff {
   bool approximate{false};
 };
 
+/// Sentinel values for TableOptions::keyColumn.
+inline constexpr int kKeyAutoDetect = -1;   // pick a unique, overlapping column
+inline constexpr int kKeyPositional = -2;   // force positional alignment
+
 struct TableOptions {
   bool firstRowIsHeader{true};
   bool ignoreCase{true};
   bool trimWhitespace{true};
   double numberTolerance{1e-9};
-  /// -1 = auto-detect a unique key column.
-  int keyColumn{-1};
+  /// >= 0: use that display column as the key.
+  /// kKeyAutoDetect: detect one. kKeyPositional: never use a key.
+  int keyColumn{kKeyAutoDetect};
 };
 
 /// Compares two sheets. Column order is matched by header text, so a reordered

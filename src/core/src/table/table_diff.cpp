@@ -258,7 +258,7 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
 
   // ---- key column detection ----------------------------------------------
   int key_column = options.keyColumn;
-  if (key_column < 0 && header) {
+  if (key_column == kKeyAutoDetect && header) {
     double best_score = 0.0;
     int best_column = -1;
     for (std::size_t d = 0; d < result.columns.size(); ++d) {
@@ -297,6 +297,9 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
     if (best_score >= kKeyOverlapThreshold) {
       key_column = best_column;
     }
+  }
+  if (key_column < 0) {
+    key_column = kNoRow;  // normalise kKeyPositional to "no key"
   }
   result.keyColumn = key_column;
 
@@ -351,6 +354,25 @@ TableDiff diff_tables(const Sheet& left, const Sheet& right, const TableOptions&
         emit_row(kNoRow, r, RowKind::RightOnly);
         ++result.summary.rowsAdded;
       }
+    }
+  } else if (options.keyColumn == kKeyPositional) {
+    // The user explicitly asked for row-by-row comparison: pair index i with
+    // index i and never look at the content.
+    const std::size_t common = std::min(left_rows - left_start, right_rows - right_start);
+    for (std::size_t k = 0; k < common; ++k) {
+      const bool changed = compare_pair(left_start + k, right_start + k);
+      emit_row(left_start + k, right_start + k, changed ? RowKind::Changed : RowKind::Same);
+      if (changed) {
+        ++result.summary.rowsChanged;
+      }
+    }
+    for (std::size_t k = common; k < left_rows - left_start; ++k) {
+      emit_row(left_start + k, kNoRow, RowKind::LeftOnly);
+      ++result.summary.rowsRemoved;
+    }
+    for (std::size_t k = common; k < right_rows - right_start; ++k) {
+      emit_row(kNoRow, right_start + k, RowKind::RightOnly);
+      ++result.summary.rowsAdded;
     }
   } else {
     // No usable key: anchor on row signatures that are unique on both sides,

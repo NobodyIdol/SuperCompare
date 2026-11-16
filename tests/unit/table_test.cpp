@@ -187,6 +187,22 @@ TEST_CASE("dates render from their serial", "[table]") {
   CHECK(cell_text(cell) == "2023-03-15");
 }
 
+TEST_CASE("kKeyPositional forces positional alignment", "[table]") {
+  TempCsv left(".csv", "id,amount\n1,10\n2,20\n");
+  TempCsv right(".csv", "id,amount\n2,20\n1,10\n");
+
+  TableOptions auto_options;
+  const TableDiff by_key = diff_tables(sheet_of(left), sheet_of(right), auto_options);
+  CHECK(by_key.keyColumn >= 0);              // id detected
+  CHECK(by_key.summary.rowsChanged == 0);    // rows matched by key, no change
+
+  TableOptions positional;
+  positional.keyColumn = kKeyPositional;
+  const TableDiff by_position = diff_tables(sheet_of(left), sheet_of(right), positional);
+  CHECK(by_position.keyColumn == -1);
+  CHECK(by_position.summary.rowsChanged == 2);  // same rows, different positions
+}
+
 TEST_CASE("text comparison follows the options", "[table]") {
   TableOptions options;
   Cell a;
