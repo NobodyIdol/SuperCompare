@@ -1,0 +1,411 @@
+#include "StartPage.h"
+
+#include <QAction>
+#include <QCloseEvent>
+#include <QDateTime>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFont>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPushButton>
+#include <QShowEvent>
+#include <QStackedWidget>
+#include <QStyle>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
+#include <QVBoxLayout>
+#include <QWidget>
+
+#include <algorithm>
+#include <functional>
+
+#include "theme.h"
+
+namespace sc::ui {
+namespace {
+
+// Item roles filled by rebuildList() and read by the delegate. Keeping the row
+// as data (instead of child widgets) makes eliding and dimming a paint job.
+constexpr int kNameRole = Qt::UserRole + 1;
+constexpr int kPathsRole = Qt::UserRole + 2;
+constexpr int kTimeRole = Qt::UserRole + 3;
+constexpr int kMissingRole = Qt::UserRole + 4;
+
+constexpr int kRowPadding = 7;
+constexpr int kRowSpacing = 2;
+constexpr int kContentInset = 10;
+
+QColor tokenColor(const char* token) { return QColor::fromString(QLatin1String(token)); }
+
+bool pathExists(const QString& path) { return !path.isEmpty() && QFileInfo::exists(path); }
+
+/// Last path segment, or the path itself for roots such as `D:/`.
+QString segmentName(const QString& path) {
+  const QString name = QFileInfo(path).fileName();
+  if (!name.isEmpty()) return name;
+  return QDir::toNativeSeparators(QDir::cleanPath(path));
+}
+
+/// `刚刚`, `N 分钟前`, `昨天`, `N 天前`, then an absolute date.
+QString relativeTime(qint64 lastUsedMs) {
+  if (lastUsedMs <= 0) return QString();
+  const QDateTime used = QDateTime::fromMSecsSinceEpoch(lastUsedMs);
+  const QDateTime now = QDateTime::currentDateTime();
+  const qint64 seconds = used.secsTo(now);
+  const qint64 days = used.date().daysTo(now.date());
+  if (seconds < 0) return QStringLiteral("刚刚");
+  if (days <= 0) {
+    if (seconds < 60) return QStringLiteral("刚刚");
+    if (seconds < 3600) return QStringLiteral("%1 分钟前").arg(seconds / 60);
+    return QStringLiteral("%1 小时前").arg(seconds / 3600);
+  }
+  if (days == 1) return QStringLiteral("昨天");
+  if (days < 7) return QStringLiteral("%1 天前").arg(days);
+  return used.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+/// Two-line recent row: `name ⇄ name` with the relative time on the right, and
+/// the two full paths (elided in the middle) below it. A row whose paths are
+/// gone is painted with the disabled text colour instead of the normal one.
+class RecentItemDelegate final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+    Q_UNUSED(index);
+    const QFontMetrics metrics(option.font);
+    const int height = kRowPadding * 2 + metrics.height() * 2 + kRowSpacing;
+    return QSize(360, height);
+  }
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& option,
+             const QModelIndex& index) const override {
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+
+    const bool selected = (option.state & QStyle::State_Selected) != 0;
+    const bool hovered = (option.state & QStyle::State_MouseOver) != 0;
+    const bool missing = index.data(kMissingRole).toBool();
+
+    const QRect row = option.rect.adjusted(2, 1, -2, -1);
+    if (selected || hovered) {
+      painter->setPen(Qt::NoPen);
+      painter->setBrush(selected ? tokenColor(tokens::kSelection)
+                                 : tokenColor(tokens::kSurfaceHover));
+      painter->drawRoundedRect(row, tokens::kRadius, tokens::kRadius);
+    }
+
+    const QRect content = row.adjusted(kContentInset, kRowPadding, -kContentInset, -kRowPadding);
+    const QColor nameColor =
+        missing ? tokenColor(tokens::kTextDisabled) : tokenColor(tokens::kText);
+    const QColor subColor =
+        missing ? tokenColor(tokens::kTextDisabled) : tokenColor(tokens::kTextDim);
+
+    QFont nameFont = option.font;
+    nameFont.setWeight(QFont::DemiBold);
+    const QFontMetrics nameMetrics(nameFont);
+    const QFontMetrics pathMetrics(option.font);
+
+    // First line: name on the left, relative time on the right.
+    const QString time = index.data(kTimeRole).toString();
+    QRect nameRect = content;
+    nameRect.setHeight(nameMetrics.height());
+    QRect timeRect = content;
+    timeRect.setHeight(pathMetrics.height());
+    const int timeWidth = pathMetrics.horizontalAdvance(time);
+    timeRect.setLeft(std::max(content.left(), content.right() - timeWidth));
+    nameRect.setRight(std::max(nameRect.left(), timeRect.left() - 8));
+
+    painter->setFont(nameFont);
+    painter->setPen(nameColor);
+    painter->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      nameMetrics.elidedText(index.data(kNameRole).toString(), Qt::ElideRight,
+                                             nameRect.width()));
+
+    painter->setFont(option.font);
+    painter->setPen(subColor);
+    painter->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter,
+                      pathMetrics.elidedText(time, Qt::ElideRight, timeRect.width()));
+
+    // Second line: both full paths, elided in the middle so both roots stay
+    // readable.
+    QRect pathsRect = content;
+    pathsRect.setTop(nameRect.bottom() + kRowSpacing);
+    pathsRect.setHeight(pathMetrics.height());
+    painter->setPen(subColor);
+    painter->drawText(pathsRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      pathMetrics.elidedText(index.data(kPathsRole).toString(), Qt::ElideMiddle,
+                                             pathsRect.width()));
+
+    painter->restore();
+  }
+};
+
+/// The list turns Enter/Return into an activation; double-click is connected
+/// separately, so a platform that also activates on double-click cannot open
+/// the same comparison twice.
+class RecentListWidget final : public QListWidget {
+ public:
+  using QListWidget::QListWidget;
+
+  std::function<void()> onActivate;
+
+ protected:
+  void keyPressEvent(QKeyEvent* event) override {
+    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && onActivate) {
+      event->accept();
+      onActivate();
+      return;
+    }
+    QListWidget::keyPressEvent(event);
+  }
+};
+
+}  // namespace
+
+StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
+  setWindowTitle(QStringLiteral("SuperCompare 0.5 — 开始"));
+  resize(780, 560);
+  setMinimumSize(640, 420);
+  buildUi();
+  rebuildList();
+}
+
+void StartPage::buildUi() {
+  auto* outer = new QVBoxLayout(this);
+  outer->setContentsMargins(18, 16, 18, 16);
+  outer->setSpacing(10);
+
+  // --- header: product name + the primary action --------------------------
+  auto* header = new QHBoxLayout();
+  header->setSpacing(12);
+
+  auto* titles = new QVBoxLayout();
+  titles->setSpacing(2);
+  auto* product = new QLabel(QStringLiteral("SuperCompare"), this);
+  QFont productFont = product->font();
+  productFont.setPixelSize(22);
+  productFont.setWeight(QFont::DemiBold);
+  product->setFont(productFont);
+  titles->addWidget(product);
+  auto* subtitle = new QLabel(QStringLiteral("选择两个文件夹开始对比"), this);
+  subtitle->setProperty("dim", true);
+  titles->addWidget(subtitle);
+  header->addLayout(titles, 0);
+  header->addStretch(1);
+
+  auto* newButton = new QPushButton(QStringLiteral("新建对比"), this);
+  newButton->setObjectName(QStringLiteral("newComparisonButton"));
+  newButton->setProperty("accent", true);
+  newButton->setMinimumWidth(150);
+  newButton->setMinimumHeight(40);
+  newButton->setCursor(Qt::PointingHandCursor);
+  header->addWidget(newButton, 0, Qt::AlignVCenter);
+
+  outer->addLayout(header);
+
+  // --- section row: title, count, clear -----------------------------------
+  auto* recentRow = new QHBoxLayout();
+  recentRow->setSpacing(8);
+  auto* recentTitle = new QLabel(QStringLiteral("最近对比"), this);
+  QFont recentFont = recentTitle->font();
+  recentFont.setWeight(QFont::DemiBold);
+  recentTitle->setFont(recentFont);
+  recentRow->addWidget(recentTitle);
+  recentRow->addStretch(1);
+
+  countLabel_ = new QLabel(this);
+  countLabel_->setObjectName(QStringLiteral("recentCountLabel"));
+  countLabel_->setProperty("dim", true);
+  recentRow->addWidget(countLabel_);
+
+  clearButton_ = new QPushButton(QStringLiteral("清空列表"), this);
+  clearButton_->setObjectName(QStringLiteral("clearRecentButton"));
+  recentRow->addWidget(clearButton_);
+
+  outer->addLayout(recentRow);
+
+  // --- list / empty state --------------------------------------------------
+  stack_ = new QStackedWidget(this);
+  stack_->setObjectName(QStringLiteral("recentStack"));
+
+  auto* list = new RecentListWidget(stack_);
+  list->setObjectName(QStringLiteral("recentList"));
+  list->setItemDelegate(new RecentItemDelegate(list));
+  list->onActivate = [this]() { openItem(list_->currentRow()); };
+  list->setSelectionMode(QAbstractItemView::SingleSelection);
+  list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  list->setContextMenuPolicy(Qt::CustomContextMenu);
+  list->setMouseTracking(true);
+  list->setFrameShape(QFrame::NoFrame);
+  list->setWordWrap(false);
+  list->setStyleSheet(QStringLiteral(
+                          "QListWidget { background: %1; border: 1px solid %2;"
+                          " border-radius: %3px; padding: 4px; outline: none; }")
+                          .arg(QLatin1String(tokens::kBackground), QLatin1String(tokens::kBorder))
+                          .arg(tokens::kRadius));
+  list_ = list;
+  stack_->addWidget(list_);
+
+  emptyPage_ = new QWidget(stack_);
+  auto* emptyLayout = new QVBoxLayout(emptyPage_);
+  emptyLayout->setContentsMargins(24, 24, 24, 24);
+  emptyLayout->setSpacing(8);
+  emptyLayout->addStretch(1);
+  auto* emptyTitle = new QLabel(QStringLiteral("还没有对比记录"), emptyPage_);
+  emptyTitle->setAlignment(Qt::AlignCenter);
+  QFont emptyFont = emptyTitle->font();
+  emptyFont.setPixelSize(16);
+  emptyFont.setWeight(QFont::DemiBold);
+  emptyTitle->setFont(emptyFont);
+  emptyLayout->addWidget(emptyTitle);
+  auto* emptyHint =
+      new QLabel(QStringLiteral("把两个文件夹拖到这里也能新建对比（即将支持）"), emptyPage_);
+  emptyHint->setProperty("dim", true);
+  emptyHint->setAlignment(Qt::AlignCenter);
+  emptyHint->setWordWrap(true);
+  emptyLayout->addWidget(emptyHint);
+  emptyLayout->addStretch(1);
+  stack_->addWidget(emptyPage_);
+
+  outer->addWidget(stack_, 1);
+
+  connect(newButton, &QPushButton::clicked, this, &StartPage::beginNewComparison);
+  connect(clearButton_, &QPushButton::clicked, this, [this]() { clearAll(); });
+  connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+    if (item != nullptr) openItem(list_->row(item));
+  });
+  connect(list_, &QListWidget::customContextMenuRequested, this,
+          [this](const QPoint& position) { showContextMenu(position); });
+}
+
+void StartPage::reload() { rebuildList(); }
+
+void StartPage::rebuildList() {
+  list_->clear();
+  const QVector<RecentEntry>& entries = store_.entries();
+  for (const RecentEntry& entry : entries) {
+    const bool missing = !pathExists(entry.left) || !pathExists(entry.right);
+    auto* item = new QListWidgetItem(list_);
+    item->setData(kNameRole, QStringLiteral("%1 ⇄ %2")
+                                 .arg(segmentName(entry.left), segmentName(entry.right)));
+    item->setData(kPathsRole, QStringLiteral("%1  ⇄  %2").arg(entry.left, entry.right));
+    item->setData(kTimeRole, relativeTime(entry.lastUsedMs));
+    item->setData(kMissingRole, missing);
+    item->setToolTip(missing ? QStringLiteral("路径不存在")
+                             : QStringLiteral("%1\n%2").arg(entry.left, entry.right));
+  }
+  updateCountLabel();
+  stack_->setCurrentWidget(entries.isEmpty() ? emptyPage_ : list_);
+}
+
+void StartPage::updateCountLabel() {
+  const int count = store_.entries().size();
+  countLabel_->setText(QStringLiteral("共 %1 条记录").arg(count));
+  clearButton_->setEnabled(count > 0);
+}
+
+void StartPage::beginNewComparison() {
+  // Start where the user last compared, if that folder still exists.
+  QString startDir = QDir::homePath();
+  for (const RecentEntry& entry : store_.entries()) {
+    if (pathExists(entry.left)) {
+      startDir = entry.left;
+      break;
+    }
+  }
+
+  const QString left =
+      QFileDialog::getExistingDirectory(this, QStringLiteral("选择左侧文件夹"), startDir);
+  if (left.isEmpty()) return;  // cancelled at the first step
+  const QString right =
+      QFileDialog::getExistingDirectory(this, QStringLiteral("选择右侧文件夹"), left);
+  if (right.isEmpty()) return;  // cancelled at the second step
+
+  emit newComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
+}
+
+void StartPage::openItem(int row) {
+  if (row < 0 || row >= store_.entries().size()) return;
+  const RecentEntry entry = store_.entries().at(row);
+  if (!pathExists(entry.left) || !pathExists(entry.right)) {
+    showMissingPathPrompt(row);
+    return;
+  }
+  emit openRequested(entry);
+}
+
+void StartPage::showMissingPathPrompt(int row) {
+  QMessageBox box(QMessageBox::Question, QStringLiteral("路径不存在"),
+                  QStringLiteral("这条对比记录的路径已经不存在，是否将它从最近对比中移除？"),
+                  QMessageBox::NoButton, this);
+  auto* removeButton = box.addButton(QStringLiteral("移除"), QMessageBox::AcceptRole);
+  auto* cancelButton = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+  box.setDefaultButton(cancelButton);
+  box.setEscapeButton(cancelButton);
+  box.exec();
+  if (box.clickedButton() == removeButton) removeItem(row);
+}
+
+void StartPage::removeItem(int row) {
+  if (row < 0 || row >= store_.entries().size()) return;
+  store_.removeAt(row);
+  rebuildList();
+}
+
+void StartPage::clearAll() {
+  if (store_.entries().isEmpty()) return;
+  QMessageBox box(QMessageBox::Question, QStringLiteral("清空最近对比"),
+                  QStringLiteral("确定要清空全部 %1 条最近对比记录吗？")
+                      .arg(store_.entries().size()),
+                  QMessageBox::NoButton, this);
+  auto* clearButton = box.addButton(QStringLiteral("清空"), QMessageBox::DestructiveRole);
+  auto* cancelButton = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+  box.setDefaultButton(cancelButton);
+  box.setEscapeButton(cancelButton);
+  box.exec();
+  if (box.clickedButton() != clearButton) return;
+  store_.clear();
+  rebuildList();
+}
+
+void StartPage::showContextMenu(const QPoint& position) {
+  QListWidgetItem* item = list_->itemAt(position);
+  if (item == nullptr) return;
+  const int row = list_->row(item);
+
+  QMenu menu(this);
+  QAction* openAction = menu.addAction(QStringLiteral("打开"));
+  menu.addSeparator();
+  QAction* removeAction = menu.addAction(QStringLiteral("移除"));
+  QAction* chosen = menu.exec(list_->viewport()->mapToGlobal(position));
+  if (chosen == openAction) {
+    openItem(row);
+  } else if (chosen == removeAction) {
+    removeItem(row);
+  }
+}
+
+void StartPage::closeEvent(QCloseEvent* event) {
+  // The controller owns the lifetime decision; closing here only reports it.
+  emit closed();
+  QWidget::closeEvent(event);
+}
+
+void StartPage::showEvent(QShowEvent* event) {
+  // Relative timestamps ("5 分钟前") age while the window is hidden.
+  rebuildList();
+  QWidget::showEvent(event);
+}
+
+}  // namespace sc::ui

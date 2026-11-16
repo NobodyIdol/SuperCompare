@@ -2,17 +2,23 @@
 #include <QString>
 #include <QStringList>
 
-#include "MainWindow.h"
+#include "AppController.h"
 #include "theme.h"
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.4"));
+  QApplication::setApplicationVersion(QStringLiteral("0.5"));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
   sc::ui::applyDarkPalette(app);
   app.setStyleSheet(sc::ui::styleSheet());
+
+  // Windows are independent top-level widgets (start page + one per comparison),
+  // and the controller decides when the process ends. Closing the last visible
+  // window must therefore not quit on its own: the last main window closing
+  // brings the start page back instead.
+  app.setQuitOnLastWindowClosed(false);
 
   // --left <dir> --right <dir> opens a comparison straight away, which also
   // makes the window scriptable for smoke tests and shell integration.
@@ -30,17 +36,8 @@ int main(int argc, char** argv) {
     }
   }
 
-  MainWindow window;
-  window.setWindowTitle(QStringLiteral("SuperCompare 0.4"));
-  window.resize(1280, 800);
-  window.show();
-
-  if (!left.isEmpty() && !right.isEmpty()) {
-    if (!openPath.isEmpty()) {
-      window.setPendingDetailPath(openPath);
-    }
-    window.startComparison(left, right);
-  }
+  sc::ui::AppController controller;
+  controller.start(left, right, openPath);
 
   return app.exec();
 }

@@ -10,6 +10,8 @@ qt_standard_project_setup()
 
 qt_add_executable(supercompare-ui
   src/main.cpp
+  src/AppController.cpp
+  src/AppController.h
   src/MainWindow.cpp
   src/MainWindow.h
   src/FolderCompareModel.cpp
@@ -20,6 +22,10 @@ qt_add_executable(supercompare-ui
   src/DiffTextView.h
   src/TableView.cpp
   src/TableView.h
+  src/SessionStore.cpp
+  src/SessionStore.h
+  src/StartPage.cpp
+  src/StartPage.h
   src/theme.cpp
   src/theme.h
 )

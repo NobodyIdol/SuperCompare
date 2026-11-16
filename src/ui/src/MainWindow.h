@@ -3,6 +3,7 @@
 #include <QMainWindow>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <cstdint>
@@ -52,7 +53,22 @@ class MainWindow final : public QMainWindow {
   /// Opens the detail window for a path once the next scan finishes.
   void setPendingDetailPath(const QString& relativePath) { pendingDetailPath_ = relativePath; }
 
+  /// Restores the comparison type and ignore rules of a remembered session.
+  /// Must be called before startComparison() so they apply to the first scan.
+  void setSession(const QString& mode, const QStringList& excludes);
+
   void openDetailForPath(const QString& relativePath);
+
+ signals:
+  /// Emitted after a scan succeeded, with the mode and ignore rules that were
+  /// actually used, so the controller can remember the comparison.
+  void sessionStarted(const QString& left, const QString& right, const QString& mode,
+                      const QStringList& excludes);
+
+  /// `文件 > 新建对比` (Ctrl+N): the controller runs the new-comparison flow.
+  void newComparisonRequested();
+  /// `文件 > 开始页面`: the controller re-shows the start page.
+  void showStartPageRequested();
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -68,6 +84,7 @@ class MainWindow final : public QMainWindow {
   struct SyncProgressSinkImpl;
 
   void buildUi();
+  void buildMenu();
   void connectSignals();
   void createMarkActions();
 
@@ -99,6 +116,7 @@ class MainWindow final : public QMainWindow {
 
   void updateSyncUi();
   std::vector<std::string> ignoreRules() const;
+  QStringList ignoreRuleTexts() const;
   void openSyncPreview();
   void runSync(std::vector<sc::fs::SyncOp> ops);
   void finishSync(const std::shared_ptr<SyncJob>& job);

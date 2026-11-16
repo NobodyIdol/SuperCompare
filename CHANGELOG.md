@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-11-16
+
+The start page and remembered comparisons.
+
+![Start page with recent comparisons](docs/images/v0.5-start.png)
+
+### Added
+
+- **Start page window**: shows recent comparisons with the two paths and a
+  relative timestamp, a `新建对比` button that asks for the two folders in
+  sequence, and an empty state when there is nothing to show.
+- **Recent sessions** persisted to `%APPDATA%/SuperCompare/recent.json`: left and
+  right roots, compare mode, ignore rules and last use. Upserted by path pair,
+  newest first, capped at 20. Opened from the start page, a row restores its
+  mode and rules before the first scan.
+- **Missing paths** are dimmed with a `路径不存在` tooltip; opening one offers to
+  remove the entry instead of failing.
+- **Window lifetime** follows the design: the start page is the entry point, a
+  comparison opens its own window, closing the last comparison returns to the
+  start page, and only closing the start page with nothing else open quits.
+- `文件` menu in the comparison window: `新建对比` (Ctrl+N) and `开始页面`.
+- `--left/--right` still opens straight into a comparison and is recorded.
+
+### Notes
+
+- Session entries store the mode and ignore rules only; exported session files
+  (`.scsession`) with column mapping and key column are still a later step.
+- A malformed `recent.json` is ignored with a warning instead of being
+  overwritten, so a hand-edited file can be fixed.
+
 ## [0.4.0] — 2026-11-16
 
 Table comparison — CSV and Excel files are now compared cell by cell.

@@ -21,6 +21,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QProgressBar>
@@ -68,6 +69,34 @@ constexpr int kSyncColumnWidth = 46;
 
 /// Indeterminate progress bar width in the status bar.
 constexpr int kProgressBarWidth = 150;
+
+/// Session token of a comparison mode, as written to recent.json.
+QString modeToken(sc::fs::CompareMode mode) {
+  switch (mode) {
+    case sc::fs::CompareMode::Fast:
+      return QStringLiteral("fast");
+    case sc::fs::CompareMode::TimeOnly:
+      return QStringLiteral("time");
+    case sc::fs::CompareMode::Content:
+      return QStringLiteral("content");
+  }
+  return QStringLiteral("fast");
+}
+
+/// Parses a session token; returns false (leaving `mode` untouched) when the
+/// stored value is not one of the known modes.
+bool modeFromToken(const QString& token, sc::fs::CompareMode& mode) {
+  if (token == QStringLiteral("fast")) {
+    mode = sc::fs::CompareMode::Fast;
+  } else if (token == QStringLiteral("time")) {
+    mode = sc::fs::CompareMode::TimeOnly;
+  } else if (token == QStringLiteral("content")) {
+    mode = sc::fs::CompareMode::Content;
+  } else {
+    return false;
+  }
+  return true;
+}
 
 QString grouped(std::uint64_t value) {
   static const QLocale locale(QLocale::English, QLocale::UnitedStates);
@@ -312,6 +341,10 @@ struct MainWindow::ScanJob {
   std::string error;
   std::filesystem::path leftRoot;
   std::filesystem::path rightRoot;
+  /// Session data of this very scan: reported on success even if the user
+  /// changes the controls while the worker runs.
+  QString mode;
+  QStringList excludes;
   qint64 startedMs = 0;
   std::atomic<std::uint64_t> scanned{0};
 };
@@ -558,6 +591,33 @@ void MainWindow::buildUi() {
   for (QLineEdit* edit : {leftPathEdit_, rightPathEdit_, ignoreEdit_}) {
     edit->installEventFilter(this);
   }
+
+  buildMenu();
+}
+
+void MainWindow::buildMenu() {
+  // The start page owns the entry flow; this menu only asks the controller,
+  // which keeps the two window types from reaching into each other.
+  QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("文件"));
+
+  auto* newAction = fileMenu->addAction(QStringLiteral("新建对比"));
+  newAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
+  newAction->setToolTip(QStringLiteral("打开开始页面并新建对比 (Ctrl+N)"));
+  connect(newAction, &QAction::triggered, this, &MainWindow::newComparisonRequested);
+
+  auto* startAction = fileMenu->addAction(QStringLiteral("开始页面"));
+  startAction->setToolTip(QStringLiteral("显示开始页面"));
+  connect(startAction, &QAction::triggered, this, &MainWindow::showStartPageRequested);
+}
+
+void MainWindow::setSession(const QString& mode, const QStringList& excludes) {
+  sc::fs::CompareMode restored = sc::fs::CompareMode::Fast;
+  if (modeFromToken(mode, restored)) {
+    const int index = modeCombo_->findData(static_cast<int>(restored));
+    if (index >= 0) modeCombo_->setCurrentIndex(index);
+  }
+  // Restoring a session restores its rules exactly, including "no rules".
+  ignoreEdit_->setText(excludes.join(QStringLiteral("; ")));
 }
 
 void MainWindow::connectSignals() {
@@ -794,13 +854,23 @@ sc::fs::CompareMode MainWindow::currentMode() const {
 }
 
 std::vector<std::string> MainWindow::ignoreRules() const {
+  const QStringList texts = ignoreRuleTexts();
   std::vector<std::string> rules;
+  rules.reserve(static_cast<std::size_t>(texts.size()));
+  for (const QString& rule : texts) {
+    rules.push_back(rule.toStdString());  // UTF-8
+  }
+  return rules;
+}
+
+QStringList MainWindow::ignoreRuleTexts() const {
+  QStringList rules;
   if (ignoreEdit_ == nullptr) return rules;
   const QStringList parts = ignoreEdit_->text().split(QLatin1Char(';'), Qt::SkipEmptyParts);
   for (const QString& raw : parts) {
     const QString trimmed = raw.trimmed();
     if (trimmed.isEmpty()) continue;
-    rules.push_back(trimmed.toStdString());  // UTF-8
+    rules.append(trimmed);
   }
   return rules;
 }
@@ -831,6 +901,8 @@ void MainWindow::startCompare() {
   const std::filesystem::path rightPath(rightText.toStdWString());
   job->leftRoot = leftPath;
   job->rightRoot = rightPath;
+  job->mode = modeToken(options.mode);
+  job->excludes = ignoreRuleTexts();
 
   scanning_ = true;
   cancelRequested_.store(false, std::memory_order_relaxed);
@@ -909,6 +981,12 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   updateCountsText();
   setStatsText(QStringLiteral("扫描 %1 个文件 / %2 s")
                    .arg(grouped(scannedFiles), QString::number(elapsedSeconds, 'f', 2)));
+
+  // Only now is the comparison real: the controller records it with the mode
+  // and ignore rules this scan actually used.
+  emit sessionStarted(QString::fromStdWString(job->leftRoot.wstring()),
+                      QString::fromStdWString(job->rightRoot.wstring()), job->mode,
+                      job->excludes);
 
   // --open <path>: used by the shell integration and by smoke tests.
   if (!pendingDetailPath_.isEmpty()) {
