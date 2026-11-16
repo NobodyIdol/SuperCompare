@@ -18,6 +18,8 @@ qt_add_executable(supercompare-ui
   src/DetailWindow.h
   src/DiffTextView.cpp
   src/DiffTextView.h
+  src/TableView.cpp
+  src/TableView.h
   src/theme.cpp
   src/theme.h
 )

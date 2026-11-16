@@ -170,6 +170,16 @@ DecodedFile read_text_file(const std::filesystem::path& path, std::uint64_t max_
       out.text = std::move(raw);
     }
   }
+
+  // Strip a UTF-8 BOM here rather than only in TextDocument, because callers
+  // such as the CSV reader consume this buffer directly: an Excel export with a
+  // BOM would otherwise carry it into the first header cell and break column
+  // matching.
+  if (out.text.size() >= 3 && static_cast<unsigned char>(out.text[0]) == 0xEF &&
+      static_cast<unsigned char>(out.text[1]) == 0xBB &&
+      static_cast<unsigned char>(out.text[2]) == 0xBF) {
+    out.text.erase(0, 3);
+  }
   return out;
 }
 

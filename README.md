@@ -30,7 +30,9 @@ column, changed from what to what*, not a whole row smeared red.
 - [x] **M0** Scaffolding, theme tokens, folder scan with quick compare (size + mtime)
 - [x] **M1** Content compare, per-file sync with preview and Recycle Bin, ignore rules, CLI sync
 - [x] **M2** Text diff detail window: patience line diff, character highlighting, F7 navigation
+- [x] **M3** CSV / XLSX table compare: column mapping by header, key-based row alignment, cell-level diff
 - [ ] Sessions, start page and recent comparisons (deferred from M1)
+- [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
 - [ ] **M3** CSV / XLSX table compare: column mapping, row alignment, cell-level diff
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
 - [ ] Later: three-way merge, binary and image comparison

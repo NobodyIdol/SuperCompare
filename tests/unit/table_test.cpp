@@ -187,6 +187,20 @@ TEST_CASE("dates render from their serial", "[table]") {
   CHECK(cell_text(cell) == "2023-03-15");
 }
 
+TEST_CASE("a UTF-8 BOM does not break the first column", "[table]") {
+  // Excel exports start with a BOM; leaving it in makes "id" and "\xEF\xBB\xBFid"
+  // different header names and the column stops matching.
+  TempCsv with_bom(".csv", "\xEF\xBB\xBFid,name\n1,a\n");
+  TempCsv without(".csv", "id,name\n1,a\n");
+
+  const Sheet left = sheet_of(with_bom);
+  CHECK(left.at(0, 0).text == "id");
+
+  const TableDiff diff = diff_tables(left, sheet_of(without), default_options());
+  CHECK(diff.summary.columnsMatched == 2);
+  CHECK(diff.summary.cellsChanged == 0);
+}
+
 TEST_CASE("kKeyPositional forces positional alignment", "[table]") {
   TempCsv left(".csv", "id,amount\n1,10\n2,20\n");
   TempCsv right(".csv", "id,amount\n2,20\n1,10\n");

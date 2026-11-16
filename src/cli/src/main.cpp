@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -7,6 +9,8 @@
 
 #include "supercompare/fs/scanner.hpp"
 #include "supercompare/fs/sync.hpp"
+#include "supercompare/table/diff.hpp"
+#include "supercompare/table/types.hpp"
 #include "supercompare/text/diff.hpp"
 #include "supercompare/text/document.hpp"
 #include "supercompare/version.hpp"
@@ -27,6 +31,7 @@ struct Options {
   bool dryRun{true};
   bool yes{false};
   bool deleteOrphans{false};
+  bool forceText{false};
 };
 
 void print_usage() {
@@ -127,6 +132,8 @@ bool parse(int argc, char** argv, Options& options) {
       options.yes = true;
     } else if (arg == "--delete-orphans") {
       options.deleteOrphans = true;
+    } else if (arg == "--text") {
+      options.forceText = true;
     } else if (arg == "--verbose") {
       options.verbose = true;
     } else if (arg == "--version") {
@@ -204,10 +211,53 @@ int main(int argc, char** argv) {
     const std::filesystem::path left_path(options.left);
     const std::filesystem::path right_path(options.right);
 
-    // Two files: text diff instead of a tree walk.
+    // Two files: table diff for spreadsheets, text diff otherwise.
     std::error_code kind_ec;
     if (std::filesystem::is_regular_file(left_path, kind_ec) &&
         std::filesystem::is_regular_file(right_path, kind_ec)) {
+      std::string extension = left_path.extension().string();
+      std::transform(extension.begin(), extension.end(), extension.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      const bool tabular = extension == ".csv" || extension == ".tsv" ||
+                           extension == ".xlsx" || extension == ".xlsm";
+
+      if (tabular && !options.forceText) {
+        const auto table_begin = std::chrono::steady_clock::now();
+        const sc::table::Workbook left_book = sc::table::load_table(options.left);
+        const sc::table::Workbook right_book = sc::table::load_table(options.right);
+        if (left_book.sheets.empty() || right_book.sheets.empty()) {
+          std::printf("no sheets to compare\n");
+          return 2;
+        }
+        const sc::table::TableDiff table_diff =
+            sc::table::diff_tables(left_book.sheets.front(), right_book.sheets.front(),
+                                   sc::table::TableOptions{});
+        const double table_ms = std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - table_begin)
+                                    .count();
+
+        std::printf("rows %zu vs %zu | added %u | removed %u | changed %u | cells %u\n",
+                    left_book.sheets.front().rowCount(), right_book.sheets.front().rowCount(),
+                    table_diff.summary.rowsAdded, table_diff.summary.rowsRemoved,
+                    table_diff.summary.rowsChanged, table_diff.summary.cellsChanged);
+        std::printf("columns matched %u | moved %u | left-only %u | right-only %u | key %d\n",
+                    table_diff.summary.columnsMatched, table_diff.summary.columnsMoved,
+                    table_diff.summary.columnsLeftOnly, table_diff.summary.columnsRightOnly,
+                    table_diff.keyColumn);
+        std::printf("compared in %.0f ms%s\n", table_ms,
+                    table_diff.approximate ? " (approximate)" : "");
+
+        if (options.exitCode) {
+          const bool same = table_diff.summary.rowsAdded == 0 &&
+                            table_diff.summary.rowsRemoved == 0 &&
+                            table_diff.summary.rowsChanged == 0 &&
+                            table_diff.summary.columnsLeftOnly == 0 &&
+                            table_diff.summary.columnsRightOnly == 0;
+          return same ? 0 : 1;
+        }
+        return 0;
+      }
+
       const auto begin = std::chrono::steady_clock::now();
       const sc::text::TextDocument left_doc = sc::text::TextDocument::load(left_path);
       const sc::text::TextDocument right_doc = sc::text::TextDocument::load(right_path);

@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — 2026-11-16
+
+Table comparison — CSV and Excel files are now compared cell by cell.
+
+![Table comparison of a reordered CSV](docs/images/v0.4-table.png)
+
+### Added
+
+- **Table engine** (Qt-free): a `Sheet`/`Cell` model with typed cells (number,
+  text, boolean, date, error) so comparison is type-aware instead of string-wise.
+- **CSV/TSV reader**: delimiter sniffing (comma, semicolon, tab, pipe), RFC 4180
+  quoting including embedded separators and newlines, number/boolean inference,
+  UTF-8 BOM stripping and GB18030 decoding.
+- **XLSX reader**: zip via miniz, SpreadsheetML via pugixml; shared strings
+  (including rich-text runs), inline strings, booleans, errors, formulas, and
+  date cells resolved through the style table.
+- **Column mapping by header name** instead of position: a reordered column is
+  reported as moved (with an arrow marker) rather than as a table full of
+  changes. One-sided columns are structural and do not mark rows as changed.
+- **Row alignment**: a key column is detected when one column is unique on the
+  left and overlaps at least 80 % of the right, then joined by hash. Without a
+  key, rows are anchored by unique content signatures and the gaps are paired
+  positionally. `按位置` forces strict row-by-row comparison.
+- **Cell comparison**: numeric tolerance, date serials, optional case and
+  whitespace folding.
+- **Table view** in the detail window: 文本/表格 switch, `主键列` selector that
+  re-diffs in memory, summary line, reordered-column markers, cell-level
+  highlighting.
+- CLI compares two spreadsheets and reports row, cell and column statistics.
+
+### Fixed
+
+- A UTF-8 BOM no longer breaks the first header column of a CSV, which had made
+  two identical Excel exports look like different schemas.
+
+### Known limitations
+
+- Shared-formula dependents do not resolve the master formula text; chartsheets
+  appear as empty sheets.
+- Without a key column the alignment is heuristic and the UI shows an
+  approximate banner when few rows matched by content.
+
 ## [0.3.0] — 2026-11-16
 
 The detail window. Double-click a file in either pane to see its text diff.

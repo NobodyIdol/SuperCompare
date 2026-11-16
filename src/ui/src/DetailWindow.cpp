@@ -1,7 +1,11 @@
 #include "DetailWindow.h"
 
+#include <QAbstractScrollArea>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
+#include <QFileInfo>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QKeySequence>
@@ -29,7 +33,10 @@
 #include <vector>
 
 #include "DiffTextView.h"
+#include "TableView.h"
 #include "theme.h"
+#include "supercompare/table/diff.hpp"
+#include "supercompare/table/types.hpp"
 #include "supercompare/text/diff.hpp"
 
 struct DetailWindow::LoadResult {
@@ -37,6 +44,14 @@ struct DetailWindow::LoadResult {
   std::unique_ptr<sc::text::TextDocument> right;
   std::string leftError;
   std::string rightError;
+
+  std::unique_ptr<sc::table::Workbook> leftWorkbook;
+  std::unique_ptr<sc::table::Workbook> rightWorkbook;
+  std::unique_ptr<sc::table::TableDiff> tableDiff;
+  std::string leftTableError;
+  std::string rightTableError;
+  std::string tableError;
+  bool tableEligible = false;
 };
 
 namespace {
@@ -58,6 +73,86 @@ std::unique_ptr<sc::text::TextDocument> loadDocument(const std::filesystem::path
     document.reset();
   }
   return document;
+}
+
+/// File extensions the table loader can read. `.txt` is included because a flat
+/// text file is a valid single-column table; everything else stays text-only.
+bool isTableCellExtension(const QString& path) {
+  if (path.isEmpty()) return false;
+  const QString suffix = QFileInfo(path).suffix().toLower();
+  return suffix == QLatin1String("csv") || suffix == QLatin1String("tsv") ||
+         suffix == QLatin1String("txt") || suffix == QLatin1String("xlsx");
+}
+
+/// True when both existing sides of the pair can be read as tables. A missing
+/// side (empty path) does not take part, so a one-sided CSV still gets the table
+/// view.
+bool isTablePair(const QString& leftPath, const QString& rightPath) {
+  bool any = false;
+  if (!leftPath.isEmpty()) {
+    if (!isTableCellExtension(leftPath)) return false;
+    any = true;
+  }
+  if (!rightPath.isEmpty()) {
+    if (!isTableCellExtension(rightPath)) return false;
+    any = true;
+  }
+  return any;
+}
+
+sc::table::TableOptions makeTableOptions(int keyColumn) {
+  sc::table::TableOptions options;
+  options.firstRowIsHeader = true;
+  options.ignoreCase = true;
+  options.trimWhitespace = true;
+  options.numberTolerance = 1e-9;
+  options.keyColumn = keyColumn;
+  return options;
+}
+
+/// Loads one side's workbook on the worker thread. A missing side yields an
+/// empty sheet so that the table diff reports every row of the other side.
+std::unique_ptr<sc::table::Workbook> loadWorkbook(const std::filesystem::path& path,
+                                                  std::string& error) {
+  auto workbook = std::make_unique<sc::table::Workbook>();
+  if (path.empty()) {
+    sc::table::Sheet sheet;
+    workbook->sheets.push_back(std::move(sheet));
+    return workbook;
+  }
+  try {
+    // `load_table` takes a narrow string; `path.string()` round-trips through
+    // the platform narrow encoding, which is what the core loader expects.
+    *workbook = sc::table::load_table(path.string());
+  } catch (const std::exception& exception) {
+    error = exception.what() != nullptr ? exception.what() : "unknown error";
+    return nullptr;
+  } catch (...) {
+    error = "unknown error";
+    return nullptr;
+  }
+  if (workbook->sheets.empty()) {
+    error = "工作簿中没有工作表";
+    return nullptr;
+  }
+  return workbook;
+}
+
+const sc::table::Sheet* firstSheet(const sc::table::Workbook& workbook) {
+  if (workbook.sheets.empty()) return nullptr;
+  return &workbook.sheets.front();
+}
+
+/// Title of one source column, from the header row when the diff actually used
+/// one; otherwise a positional placeholder.
+QString columnTitle(const sc::table::Sheet& sheet, int column, bool headerUsed) {
+  if (column < 0) return QString();
+  const QString fallback = QStringLiteral("列 %1").arg(column + 1);
+  if (!headerUsed || !sheet.firstRowIsHeader || sheet.rows.empty()) return fallback;
+  if (static_cast<std::size_t>(column) >= sheet.columnCount()) return fallback;
+  const std::string text = sc::table::cell_text(sheet.at(0, static_cast<std::size_t>(column)));
+  if (text.empty()) return fallback;
+  return QString::fromStdString(text);
 }
 
 /// A QLabel that draws its full text elided in the middle, keeping the full
@@ -103,8 +198,8 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.3")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.3").arg(displayName_));
+                     ? QStringLiteral("SuperCompare 0.4")
+                     : QStringLiteral("%1 \u2014 SuperCompare 0.4").arg(displayName_));
   resize(1120, 720);
   setMinimumSize(680, 420);
 
@@ -119,6 +214,8 @@ DetailWindow::~DetailWindow() {
   // widgets themselves are destroyed later, by the QWidget destructor.
   if (leftView_ != nullptr) leftView_->clearContent();
   if (rightView_ != nullptr) rightView_->clearContent();
+  if (leftTableView_ != nullptr) leftTableView_->clearContent();
+  if (rightTableView_ != nullptr) rightTableView_->clearContent();
   if (loadThread_.joinable()) loadThread_.join();
 }
 
@@ -166,6 +263,25 @@ void DetailWindow::buildUi() {
   controls->setContentsMargins(0, 0, 0, 0);
   controls->setSpacing(6);
 
+  // Radio-style representation switch: only one of the two is checked, and the
+  // unavailable one is disabled rather than hidden so the layout is stable.
+  modeGroup_ = new QButtonGroup(this);
+  modeGroup_->setExclusive(true);
+
+  textModeButton_ = new QPushButton(QStringLiteral("文本"), header);
+  textModeButton_->setCheckable(true);
+  textModeButton_->setToolTip(QStringLiteral("行级文本对比"));
+  modeGroup_->addButton(textModeButton_);
+  controls->addWidget(textModeButton_);
+
+  tableModeButton_ = new QPushButton(QStringLiteral("表格"), header);
+  tableModeButton_->setCheckable(true);
+  tableModeButton_->setToolTip(QStringLiteral("单元格级表格对比"));
+  modeGroup_->addButton(tableModeButton_);
+  controls->addWidget(tableModeButton_);
+
+  controls->addSpacing(8);
+
   previousButton_ = new QPushButton(QStringLiteral("上一处"), header);
   previousButton_->setToolTip(QStringLiteral("上一处 (Shift+F7)"));
   controls->addWidget(previousButton_);
@@ -193,6 +309,32 @@ void DetailWindow::buildUi() {
   controls->addWidget(settingsButton);
 
   headerLayout->addLayout(controls);
+
+  // --- second toolbar row: table-only controls ----------------------------
+  tableBar_ = new QWidget(header);
+  auto* tableBarLayout = new QHBoxLayout(tableBar_);
+  tableBarLayout->setContentsMargins(0, 0, 0, 0);
+  tableBarLayout->setSpacing(6);
+
+  auto* keyLabel = new QLabel(QStringLiteral("主键列"), tableBar_);
+  keyLabel->setProperty("dim", true);
+  tableBarLayout->addWidget(keyLabel);
+
+  keyColumnCombo_ = new QComboBox(tableBar_);
+  keyColumnCombo_->setMinimumWidth(180);
+  keyColumnCombo_->setToolTip(QStringLiteral("用于对齐左右两侧行的列；按位置表示逐行对齐"));
+  tableBarLayout->addWidget(keyColumnCombo_);
+
+  tableBarLayout->addSpacing(12);
+
+  tableSummaryLabel_ = new QLabel(tableBar_);
+  tableSummaryLabel_->setProperty("dim", true);
+  tableSummaryLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  tableBarLayout->addWidget(tableSummaryLabel_, 1);
+
+  tableBar_->setVisible(false);
+  headerLayout->addWidget(tableBar_);
+
   root->addWidget(header, 0);
 
   // --- content ------------------------------------------------------------
@@ -224,7 +366,13 @@ void DetailWindow::buildUi() {
   bannerLabel_->setVisible(false);
   contentLayout->addWidget(bannerLabel_, 0);
 
-  splitter_ = new QSplitter(Qt::Horizontal, contentPage_);
+  viewStack_ = new QStackedWidget(contentPage_);
+
+  textPage_ = new QWidget(viewStack_);
+  auto* textLayout = new QVBoxLayout(textPage_);
+  textLayout->setContentsMargins(0, 0, 0, 0);
+  textLayout->setSpacing(0);
+  splitter_ = new QSplitter(Qt::Horizontal, textPage_);
   splitter_->setHandleWidth(6);
   splitter_->setChildrenCollapsible(false);
   leftView_ = new DiffTextView(splitter_);
@@ -234,10 +382,32 @@ void DetailWindow::buildUi() {
   splitter_->setStretchFactor(0, 1);
   splitter_->setStretchFactor(1, 1);
   splitter_->setSizes(QList<int>{560, 560});
-  contentLayout->addWidget(splitter_, 1);
+  textLayout->addWidget(splitter_, 1);
+  viewStack_->addWidget(textPage_);
+
+  tablePage_ = new QWidget(viewStack_);
+  auto* tableLayout = new QVBoxLayout(tablePage_);
+  tableLayout->setContentsMargins(0, 0, 0, 0);
+  tableLayout->setSpacing(0);
+  tableSplitter_ = new QSplitter(Qt::Horizontal, tablePage_);
+  tableSplitter_->setHandleWidth(6);
+  tableSplitter_->setChildrenCollapsible(false);
+  leftTableView_ = new TableView(tableSplitter_);
+  rightTableView_ = new TableView(tableSplitter_);
+  tableSplitter_->addWidget(leftTableView_);
+  tableSplitter_->addWidget(rightTableView_);
+  tableSplitter_->setStretchFactor(0, 1);
+  tableSplitter_->setStretchFactor(1, 1);
+  tableSplitter_->setSizes(QList<int>{560, 560});
+  tableLayout->addWidget(tableSplitter_, 1);
+  viewStack_->addWidget(tablePage_);
+
+  contentLayout->addWidget(viewStack_, 1);
   stack_->addWidget(contentPage_);
 
   root->addWidget(stack_, 1);
+
+  updateModeButtons();
 }
 
 void DetailWindow::connectSignals() {
@@ -249,16 +419,38 @@ void DetailWindow::connectSignals() {
   auto* previousShortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F7), this);
   connect(previousShortcut, &QShortcut::activated, this, [this]() { goToDifference(-1); });
 
+  connect(textModeButton_, &QPushButton::clicked, this, [this]() {
+    if (updatingModeButtons_ || viewMode_ == ViewMode::Text) return;
+    setViewMode(ViewMode::Text);
+  });
+  connect(tableModeButton_, &QPushButton::clicked, this, [this]() {
+    if (updatingModeButtons_ || viewMode_ == ViewMode::Table) return;
+    setViewMode(ViewMode::Table);
+  });
+
   connect(leftView_, &DiffTextView::currentRowChanged, this,
           [this](int row) { handleCurrentRowChanged(leftView_, row); });
   connect(rightView_, &DiffTextView::currentRowChanged, this,
           [this](int row) { handleCurrentRowChanged(rightView_, row); });
 
-  syncScroll(leftView_, rightView_);
-  syncScroll(rightView_, leftView_);
+  connect(leftTableView_, &TableView::currentRowChanged, this,
+          [this](int row) { handleTableCurrentRowChanged(leftTableView_, row); });
+  connect(rightTableView_, &TableView::currentRowChanged, this,
+          [this](int row) { handleTableCurrentRowChanged(rightTableView_, row); });
+
+  connect(keyColumnCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this](int index) {
+            if (updatingKeyCombo_ || index < 0) return;
+            applyTableDiff(keyColumnCombo_->itemData(index).toInt());
+          });
+
+  syncVerticalScroll(leftView_, rightView_);
+  syncVerticalScroll(rightView_, leftView_);
+  syncVerticalScroll(leftTableView_, rightTableView_);
+  syncVerticalScroll(rightTableView_, leftTableView_);
 }
 
-void DetailWindow::syncScroll(DiffTextView* from, DiffTextView* to) {
+void DetailWindow::syncVerticalScroll(const QAbstractScrollArea* from, QAbstractScrollArea* to) {
   connect(from->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, to](int value) {
     if (syncingScroll_ || syncScrollCheck_ == nullptr || !syncScrollCheck_->isChecked()) return;
     syncingScroll_ = true;
@@ -271,9 +463,16 @@ void DetailWindow::startLoading() {
   stack_->setCurrentWidget(statusPage_);
   statusLabel_->setStyleSheet(QString());
   statusLabel_->setText(QStringLiteral("正在加载…"));
+  textAvailable_ = false;
+  tableAvailable_ = false;
+  tableUnavailableNote_.clear();
+  updateModeButtons();
   updateNavigationButtons();
 
+  tableEligible_ = isTablePair(leftPath_, rightPath_);
+
   auto result = std::make_shared<LoadResult>();
+  result->tableEligible = tableEligible_;
   const std::filesystem::path leftPath(leftPath_.toStdWString());
   const std::filesystem::path rightPath(rightPath_.toStdWString());
 
@@ -281,6 +480,30 @@ void DetailWindow::startLoading() {
     loadThread_ = std::thread([this, result, leftPath, rightPath]() {
       result->left = loadDocument(leftPath, result->leftError);
       result->right = loadDocument(rightPath, result->rightError);
+
+      if (result->tableEligible) {
+        result->leftWorkbook = loadWorkbook(leftPath, result->leftTableError);
+        result->rightWorkbook = loadWorkbook(rightPath, result->rightTableError);
+        const sc::table::Sheet* leftSheet =
+            result->leftWorkbook != nullptr ? firstSheet(*result->leftWorkbook) : nullptr;
+        const sc::table::Sheet* rightSheet =
+            result->rightWorkbook != nullptr ? firstSheet(*result->rightWorkbook) : nullptr;
+        if (leftSheet != nullptr && rightSheet != nullptr) {
+          try {
+            result->tableDiff = std::make_unique<sc::table::TableDiff>(
+                sc::table::diff_tables(*leftSheet, *rightSheet,
+                                       makeTableOptions(sc::table::kKeyAutoDetect)));
+          } catch (const std::exception& exception) {
+            result->tableError =
+                exception.what() != nullptr ? exception.what() : "unknown error";
+          } catch (...) {
+            result->tableError = "unknown error";
+          }
+        } else if (leftSheet != nullptr || rightSheet != nullptr) {
+          result->tableError = "无法读取表格";
+        }
+      }
+
       QMetaObject::invokeMethod(
           this, [this, result]() { finishLoading(result); }, Qt::QueuedConnection);
     });
@@ -294,6 +517,21 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
   if (loadThread_.joinable()) loadThread_.join();
   if (closing_ || result == nullptr) return;
 
+  leftDocument_ = std::move(result->left);
+  rightDocument_ = std::move(result->right);
+  leftWorkbook_ = std::move(result->leftWorkbook);
+  rightWorkbook_ = std::move(result->rightWorkbook);
+  tableDiff_ = std::move(result->tableDiff);
+  leftSheet_ = leftWorkbook_ != nullptr ? firstSheet(*leftWorkbook_) : nullptr;
+  rightSheet_ = rightWorkbook_ != nullptr ? firstSheet(*rightWorkbook_) : nullptr;
+
+  textAvailable_ = leftDocument_ != nullptr && rightDocument_ != nullptr &&
+                   !leftDocument_->binary() && !rightDocument_->binary();
+  tableAvailable_ = tableDiff_ != nullptr && leftSheet_ != nullptr && rightSheet_ != nullptr;
+
+  // Collection of read failures. The text and table loaders read the same
+  // bytes, so a broken file usually reports the same error twice; prefer the
+  // text-side message and only fall back to the table-side one.
   QStringList errors;
   if (!result->leftError.empty()) {
     errors << QStringLiteral("左侧：%1\n%2")
@@ -303,43 +541,76 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
     errors << QStringLiteral("右侧：%1\n%2")
                   .arg(rightPath_, QString::fromStdString(result->rightError));
   }
-  if (!errors.isEmpty()) {
-    showStatusMessage(QStringLiteral("无法读取文件\n\n%1").arg(errors.join(QStringLiteral("\n\n"))),
-                      true);
-    return;
+  if (errors.isEmpty()) {
+    if (!result->leftTableError.empty()) {
+      errors << QStringLiteral("左侧：%1\n%2")
+                    .arg(leftPath_, QString::fromStdString(result->leftTableError));
+    }
+    if (!result->rightTableError.empty()) {
+      errors << QStringLiteral("右侧：%1\n%2")
+                    .arg(rightPath_, QString::fromStdString(result->rightTableError));
+    }
+    if (errors.isEmpty() && !result->tableError.empty()) {
+      errors << QString::fromStdString(result->tableError);
+    }
   }
-  if (result->left == nullptr || result->right == nullptr) {
+
+  if (!textAvailable_ && !tableAvailable_) {
+    if (!errors.isEmpty()) {
+      showStatusMessage(
+          QStringLiteral("无法读取文件\n\n%1").arg(errors.join(QStringLiteral("\n\n"))), true);
+      return;
+    }
+    if ((leftDocument_ != nullptr && leftDocument_->binary()) ||
+        (rightDocument_ != nullptr && rightDocument_->binary())) {
+      showStatusMessage(QStringLiteral("二进制文件，暂不支持文本对比"), false);
+      return;
+    }
     showStatusMessage(QStringLiteral("无法读取文件"), true);
     return;
   }
 
-  leftDocument_ = std::move(result->left);
-  rightDocument_ = std::move(result->right);
-
-  if (leftDocument_->binary() || rightDocument_->binary()) {
-    showStatusMessage(QStringLiteral("二进制文件，暂不支持文本对比"), false);
-    return;
+  // When the text representation works but the table one does not, keep the
+  // failure visible instead of silently hiding the disabled switch.
+  if (tableEligible_ && !tableAvailable_ && !errors.isEmpty()) {
+    tableUnavailableNote_ =
+        QStringLiteral("表格视图不可用：%1").arg(errors.join(QStringLiteral("；")));
   }
 
-  diff_ = std::make_unique<sc::text::TextDiff>(sc::text::diff(*leftDocument_, *rightDocument_));
-
-  differenceRows_.clear();
-  for (std::size_t index = 0; index < diff_->rows.size(); ++index) {
-    if (diff_->rows[index].kind != sc::text::RowKind::Same) {
-      differenceRows_.push_back(static_cast<int>(index));
-    }
+  if (textAvailable_) {
+    diff_ = std::make_unique<sc::text::TextDiff>(sc::text::diff(*leftDocument_, *rightDocument_));
+    leftView_->setContent(leftDocument_.get(), diff_.get(), /*leftSide=*/true,
+                          rightDocument_.get());
+    rightView_->setContent(rightDocument_.get(), diff_.get(), /*leftSide=*/false,
+                           leftDocument_.get());
+  } else {
+    diff_.reset();
+    leftView_->clearContent();
+    rightView_->clearContent();
   }
 
-  leftView_->setContent(leftDocument_.get(), diff_.get(), /*leftSide=*/true,
-                        rightDocument_.get());
-  rightView_->setContent(rightDocument_.get(), diff_.get(), /*leftSide=*/false,
-                         leftDocument_.get());
+  if (tableAvailable_) {
+    leftTableView_->setContent(leftSheet_, tableDiff_.get(), /*leftSide=*/true, rightSheet_);
+    rightTableView_->setContent(rightSheet_, tableDiff_.get(), /*leftSide=*/false, leftSheet_);
+    populateKeyColumnCombo();
+    updateTableSummary();
+  } else {
+    tableDiff_.reset();
+    leftSheet_ = nullptr;
+    rightSheet_ = nullptr;
+    leftTableView_->clearContent();
+    rightTableView_->clearContent();
+    keyColumnCombo_->clear();
+    tableSummaryLabel_->clear();
+  }
 
-  updateBanner();
+  updateModeButtons();
+  // The table is the default representation whenever it could be produced.
+  setViewMode(tableAvailable_ ? ViewMode::Table : ViewMode::Text);
   stack_->setCurrentWidget(contentPage_);
-  updateNavigationButtons();
   currentDifference_ = -1;
   updateDifferenceLabel();
+  updateNavigationButtons();
   if (!differenceRows_.empty()) jumpToDifference(0);
 }
 
@@ -353,20 +624,155 @@ void DetailWindow::showStatusMessage(const QString& text, bool error) {
   updateNavigationButtons();
 }
 
+void DetailWindow::updateModeButtons() {
+  textModeButton_->setEnabled(textAvailable_);
+  tableModeButton_->setEnabled(tableAvailable_);
+  if (!textAvailable_ && !tableAvailable_) {
+    updatingModeButtons_ = true;
+    textModeButton_->setChecked(false);
+    tableModeButton_->setChecked(false);
+    updatingModeButtons_ = false;
+  }
+}
+
+void DetailWindow::setViewMode(ViewMode mode) {
+  if (mode == ViewMode::Table && !tableAvailable_) return;
+  if (mode == ViewMode::Text && !textAvailable_) return;
+
+  viewMode_ = mode;
+  updatingModeButtons_ = true;
+  textModeButton_->setChecked(mode == ViewMode::Text);
+  tableModeButton_->setChecked(mode == ViewMode::Table);
+  updatingModeButtons_ = false;
+
+  tableBar_->setVisible(mode == ViewMode::Table);
+  viewStack_->setCurrentWidget(mode == ViewMode::Table ? tablePage_ : textPage_);
+
+  currentDifference_ = -1;
+  rebuildDifferenceRows();
+  updateDifferenceLabel();
+  updateNavigationButtons();
+  updateBanner();
+}
+
+void DetailWindow::rebuildDifferenceRows() {
+  differenceRows_.clear();
+  if (viewMode_ == ViewMode::Table) {
+    if (tableDiff_ == nullptr) return;
+    for (std::size_t index = 0; index < tableDiff_->rows.size(); ++index) {
+      if (tableDiff_->rows[index].kind != sc::table::RowKind::Same) {
+        differenceRows_.push_back(static_cast<int>(index));
+      }
+    }
+  } else {
+    if (diff_ == nullptr) return;
+    for (std::size_t index = 0; index < diff_->rows.size(); ++index) {
+      if (diff_->rows[index].kind != sc::text::RowKind::Same) {
+        differenceRows_.push_back(static_cast<int>(index));
+      }
+    }
+  }
+}
+
+void DetailWindow::applyTableDiff(int keyColumn) {
+  if (leftSheet_ == nullptr || rightSheet_ == nullptr) return;
+
+  std::unique_ptr<sc::table::TableDiff> computed;
+  try {
+    computed = std::make_unique<sc::table::TableDiff>(
+        sc::table::diff_tables(*leftSheet_, *rightSheet_, makeTableOptions(keyColumn)));
+  } catch (const std::exception& exception) {
+    showStatusMessage(
+        QStringLiteral("无法比较表格\n\n%1").arg(QString::fromStdString(exception.what())), true);
+    return;
+  } catch (...) {
+    showStatusMessage(QStringLiteral("无法比较表格"), true);
+    return;
+  }
+
+  tableDiff_ = std::move(computed);
+  leftTableView_->setContent(leftSheet_, tableDiff_.get(), /*leftSide=*/true, rightSheet_);
+  rightTableView_->setContent(rightSheet_, tableDiff_.get(), /*leftSide=*/false, leftSheet_);
+
+  currentDifference_ = -1;
+  updateTableSummary();
+  rebuildDifferenceRows();
+  updateDifferenceLabel();
+  updateNavigationButtons();
+  updateBanner();
+}
+
+void DetailWindow::populateKeyColumnCombo() {
+  if (tableDiff_ == nullptr) return;
+  updatingKeyCombo_ = true;
+  keyColumnCombo_->clear();
+  // "按位置" must bypass the auto-detection; kKeyPositional is exactly that.
+  keyColumnCombo_->addItem(QStringLiteral("按位置"), sc::table::kKeyPositional);
+  for (std::size_t column = 0; column < tableDiff_->columns.size(); ++column) {
+    const sc::table::ColumnPair& pair = tableDiff_->columns[column];
+    if (pair.left < 0 || pair.right < 0) continue;
+    const QString title = leftSheet_ != nullptr
+                              ? columnTitle(*leftSheet_, pair.left, tableDiff_->headerUsed)
+                              : QStringLiteral("列 %1").arg(pair.left + 1);
+    keyColumnCombo_->addItem(title, static_cast<int>(column));
+  }
+  const int wanted = tableDiff_->keyColumn;
+  int index = 0;
+  if (wanted >= 0) {
+    const int found = keyColumnCombo_->findData(wanted);
+    if (found >= 0) index = found;
+  }
+  keyColumnCombo_->setCurrentIndex(index);
+  updatingKeyCombo_ = false;
+}
+
+void DetailWindow::updateTableSummary() {
+  if (tableDiff_ == nullptr) {
+    tableSummaryLabel_->clear();
+    return;
+  }
+  const sc::table::TableSummary& summary = tableDiff_->summary;
+  tableSummaryLabel_->setText(
+      QStringLiteral("%1 行新增 · %2 行删除 · %3 行修改（共 %4 个单元格）")
+          .arg(static_cast<qulonglong>(summary.rowsAdded))
+          .arg(static_cast<qulonglong>(summary.rowsRemoved))
+          .arg(static_cast<qulonglong>(summary.rowsChanged))
+          .arg(static_cast<qulonglong>(summary.cellsChanged)));
+}
+
 void DetailWindow::updateBanner() {
   QStringList notes;
-  const auto addNotes = [&notes](const sc::text::TextDocument& document, const QString& side) {
-    if (document.truncated()) notes << QStringLiteral("%1文件过大，已截断显示").arg(side);
-    if (document.converted_gb18030()) notes << QStringLiteral("%1文件按 GB18030 解码").arg(side);
-  };
-  if (leftDocument_ != nullptr) addNotes(*leftDocument_, QStringLiteral("左侧"));
-  if (rightDocument_ != nullptr) addNotes(*rightDocument_, QStringLiteral("右侧"));
+  if (viewMode_ == ViewMode::Table) {
+    const auto addWorkbookNotes = [&notes](const sc::table::Workbook& workbook,
+                                           const QString& side) {
+      if (workbook.truncated) notes << QStringLiteral("%1文件过大，已截断显示").arg(side);
+      if (workbook.converted_gb18030) notes << QStringLiteral("%1文件按 GB18030 解码").arg(side);
+    };
+    if (leftWorkbook_ != nullptr) addWorkbookNotes(*leftWorkbook_, QStringLiteral("左侧"));
+    if (rightWorkbook_ != nullptr) addWorkbookNotes(*rightWorkbook_, QStringLiteral("右侧"));
+    if (tableDiff_ != nullptr && tableDiff_->approximate) {
+      notes << QStringLiteral("行对齐为近似结果，请谨慎判断差异");
+    }
+  } else {
+    const auto addNotes = [&notes](const sc::text::TextDocument& document, const QString& side) {
+      if (document.truncated()) notes << QStringLiteral("%1文件过大，已截断显示").arg(side);
+      if (document.converted_gb18030()) notes << QStringLiteral("%1文件按 GB18030 解码").arg(side);
+    };
+    if (leftDocument_ != nullptr) addNotes(*leftDocument_, QStringLiteral("左侧"));
+    if (rightDocument_ != nullptr) addNotes(*rightDocument_, QStringLiteral("右侧"));
+  }
+  if (!tableUnavailableNote_.isEmpty()) notes << tableUnavailableNote_;
   bannerLabel_->setText(notes.join(QStringLiteral("；")));
   bannerLabel_->setVisible(!notes.isEmpty());
 }
 
 void DetailWindow::updateDifferenceLabel() {
   const int total = static_cast<int>(differenceRows_.size());
+  if (total == 0) {
+    currentDifference_ = -1;
+  } else if (currentDifference_ >= total) {
+    currentDifference_ = total - 1;
+  }
   const int current = currentDifference_ >= 0 ? currentDifference_ + 1 : 0;
   differenceLabel_->setText(QStringLiteral("第 %1 / %2 处差异").arg(current).arg(total));
 }
@@ -399,10 +805,17 @@ void DetailWindow::jumpToDifference(int index) {
   if (index < 0 || index >= total) return;
   currentDifference_ = index;
   const int row = differenceRows_[static_cast<std::size_t>(index)];
-  leftView_->setCurrentRow(row);
-  rightView_->setCurrentRow(row);
-  leftView_->scrollToRow(row);
-  rightView_->scrollToRow(row);
+  if (viewMode_ == ViewMode::Table) {
+    leftTableView_->setCurrentRow(row);
+    rightTableView_->setCurrentRow(row);
+    leftTableView_->scrollToRow(row);
+    rightTableView_->scrollToRow(row);
+  } else {
+    leftView_->setCurrentRow(row);
+    rightView_->setCurrentRow(row);
+    leftView_->scrollToRow(row);
+    rightView_->scrollToRow(row);
+  }
   updateDifferenceLabel();
 }
 
@@ -413,6 +826,23 @@ void DetailWindow::handleCurrentRowChanged(DiffTextView* source, int row) {
     rightView_->setCurrentRow(row);
   } else {
     leftView_->setCurrentRow(row);
+  }
+  syncingCurrent_ = false;
+
+  const int index = indexOfDifferenceRow(row);
+  if (index >= 0) {
+    currentDifference_ = index;
+    updateDifferenceLabel();
+  }
+}
+
+void DetailWindow::handleTableCurrentRowChanged(TableView* source, int row) {
+  if (syncingCurrent_) return;
+  syncingCurrent_ = true;
+  if (source == leftTableView_) {
+    rightTableView_->setCurrentRow(row);
+  } else {
+    leftTableView_->setCurrentRow(row);
   }
   syncingCurrent_ = false;
 
