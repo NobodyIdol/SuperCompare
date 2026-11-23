@@ -2,9 +2,11 @@
 
 #include <QApplication>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QString>
 #include <QStringList>
 
+#include "DetailWindow.h"
 #include "MainWindow.h"
 #include "StartPage.h"
 
@@ -12,8 +14,14 @@ namespace sc::ui {
 
 AppController::AppController(QObject* parent)
     : QObject(parent), startPage_(new StartPage(store_)) {
+  // Both the 新建对比 dialog and a two-folder drop end in openComparison(), so
+  // window creation and session recording stay in one place.
   connect(startPage_, &StartPage::newComparisonRequested, this,
           [this](const QString& left, const QString& right) { openComparison(left, right); });
+  connect(startPage_, &StartPage::comparisonRequested, this,
+          [this](const QString& left, const QString& right) { openComparison(left, right); });
+  connect(startPage_, &StartPage::fileComparisonRequested, this,
+          &AppController::handleFileComparisonRequested);
   connect(startPage_, &StartPage::openRequested, this, [this](const RecentEntry& entry) {
     openComparison(entry.left, entry.right, entry.mode, entry.excludes);
   });
@@ -50,7 +58,7 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   // The controller tracks open comparisons by destruction, so a closed window
   // must be destroyed instead of merely hidden.
   window->setAttribute(Qt::WA_DeleteOnClose, true);
-  window->setWindowTitle(QStringLiteral("SuperCompare 0.5"));
+  window->setWindowTitle(QStringLiteral("SuperCompare 0.6"));
   window->resize(1280, 800);
   windows_.append(window);
 
@@ -99,6 +107,22 @@ void AppController::handleNewComparisonRequested() {
   // 新建对比 button, so both paths behave identically.
   showStartPage();
   if (startPage_ != nullptr) startPage_->beginNewComparison();
+}
+
+void AppController::handleFileComparisonRequested(const QString& left, const QString& right) {
+  if (left.isEmpty() || right.isEmpty()) return;
+
+  const auto nameOf = [](const QString& path) {
+    const QString name = QFileInfo(path).fileName();
+    return name.isEmpty() ? path : name;
+  };
+  const QString displayName = QStringLiteral("%1 ⇄ %2").arg(nameOf(left), nameOf(right));
+
+  // A file pair is a one-off detail window, not a folder comparison session:
+  // DetailWindow deletes itself on close and the pair is not added to the
+  // recent list (that list re-opens through the folder-comparison path).
+  auto* window = new DetailWindow(left, right, displayName);
+  window->show();
 }
 
 void AppController::handleSessionStarted(const QString& left, const QString& right,

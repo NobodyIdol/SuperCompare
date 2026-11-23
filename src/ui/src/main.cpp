@@ -8,7 +8,7 @@
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.5"));
+  QApplication::setApplicationVersion(QStringLiteral("0.6"));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
   sc::ui::applyDarkPalette(app);

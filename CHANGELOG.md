@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] — 2026-11-23
+
+Drag two folders (or two files) onto the start page to compare them.
+
+![Start page inviting a drop](docs/images/v0.6-drop.png)
+
+### Added
+
+- **Drop target on the start page**: dropping two folders opens a folder
+  comparison; dropping two files opens the detail window directly, comparing
+  their contents without a folder scan.
+- **Drop feedback**: a 2 px accent border, tinted left/right halves and a
+  `松开以对比` pill while a valid pair is over the window.
+- **Two-step drops**: a single folder is remembered with `已选择 <name>，再拖入
+  一个文件夹`, and the second drop completes the pair. The half of the window a
+  folder was dropped on decides whether it becomes the left or the right side.
+  Escape cancels a pending item.
+- **Rejected drops explain themselves**: more than two items, a file mixed with
+  a folder, or a path that no longer exists produce a status hint instead of
+  doing nothing.
+- File pairs are deliberately not written to the recent list, since those rows
+  reopen through the folder-comparison path.
+
 ## [0.5.0] — 2026-11-16
 
 The start page and remembered comparisons.

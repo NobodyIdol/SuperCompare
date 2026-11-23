@@ -32,6 +32,7 @@ column, changed from what to what*, not a whole row smeared red.
 - [x] **M2** Text diff detail window: patience line diff, character highlighting, F7 navigation
 - [x] **M3** CSV / XLSX table compare: column mapping by header, key-based row alignment, cell-level diff
 - [x] **M3.5** Start page and recent comparisons with mode/rules restored
+- [x] **M3.6** Drag two folders or two files onto the start page to compare
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
 - [ ] **M3** CSV / XLSX table compare: column mapping, row alignment, cell-level diff
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page

@@ -53,6 +53,7 @@ class AppController final : public QObject {
   void handleStartPageClosed();
   void handleWindowDestroyed(::MainWindow* window);
   void handleNewComparisonRequested();
+  void handleFileComparisonRequested(const QString& left, const QString& right);
   void handleSessionStarted(const QString& left, const QString& right, const QString& mode,
                             const QStringList& excludes);
 

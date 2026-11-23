@@ -4,6 +4,11 @@
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
@@ -14,6 +19,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QShowEvent>
@@ -21,11 +27,14 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 #include "theme.h"
 
@@ -169,14 +178,87 @@ class RecentListWidget final : public QListWidget {
   }
 };
 
+/// Full-area affordance painted over the list while a valid pair is dragged:
+/// a 2 px accent border, a left/right split highlight and the drop hint.
+///
+/// It is transparent for mouse events so it never steals clicks from the list,
+/// and it accepts drops itself only so that the page's event filter keeps
+/// receiving drag events if the hit test happens to land on the overlay.
+class DropOverlay final : public QWidget {
+ public:
+  explicit DropOverlay(QWidget* parent) : QWidget(parent) {
+    setObjectName(QStringLiteral("dropOverlay"));
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+    setAutoFillBackground(false);
+    setAcceptDrops(true);
+    setVisible(false);
+  }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRect area = rect().adjusted(1, 1, -1, -1);
+    const int half = area.width() / 2;
+
+    // Left/right split: the drops that decide the sides land in these halves.
+    QColor leftTint = tokenColor(tokens::kSelection);
+    leftTint.setAlpha(120);
+    QColor rightTint = tokenColor(tokens::kSurfaceHover);
+    rightTint.setAlpha(90);
+    painter.fillRect(QRect(area.left(), area.top(), half, area.height()), leftTint);
+    painter.fillRect(QRect(area.left() + half, area.top(), area.width() - half, area.height()),
+                     rightTint);
+
+    const QColor accent = tokenColor(tokens::kAccent);
+    painter.setPen(QPen(accent, 1, Qt::DashLine));
+    painter.drawLine(area.left() + half, area.top() + 8, area.left() + half,
+                     area.bottom() - 8);
+
+    // The border the user is supposed to notice.
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(accent, 2));
+    painter.drawRoundedRect(area, tokens::kRadius, tokens::kRadius);
+
+    QFont sideFont = font();
+    sideFont.setWeight(QFont::DemiBold);
+    painter.setFont(sideFont);
+    painter.setPen(tokenColor(tokens::kTextDim));
+    painter.drawText(QRect(area.left() + 10, area.top() + 8, 40, 22),
+                     Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("左"));
+    painter.drawText(QRect(area.right() - 50, area.top() + 8, 40, 22),
+                     Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("右"));
+
+    // Centred hint on a pill so it stays readable over the list rows.
+    const QString hint = QStringLiteral("松开以对比");
+    QFont hintFont = font();
+    hintFont.setPixelSize(16);
+    hintFont.setWeight(QFont::DemiBold);
+    painter.setFont(hintFont);
+    const QFontMetrics metrics(hintFont);
+    const QSize pillSize(metrics.horizontalAdvance(hint) + 36, metrics.height() + 20);
+    const QRect pill(area.center().x() - pillSize.width() / 2,
+                     area.center().y() - pillSize.height() / 2, pillSize.width(),
+                     pillSize.height());
+    painter.setBrush(tokenColor(tokens::kSurface));
+    painter.setPen(QPen(accent, 1));
+    painter.drawRoundedRect(pill, tokens::kRadius, tokens::kRadius);
+    painter.setPen(tokenColor(tokens::kText));
+    painter.drawText(pill, Qt::AlignCenter, hint);
+  }
+};
+
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.5 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.6 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
   rebuildList();
+  installDropTargets();
 }
 
 void StartPage::buildUi() {
@@ -233,6 +315,14 @@ void StartPage::buildUi() {
 
   outer->addLayout(recentRow);
 
+  // Status line for the pending single drop and for rejected drops. Hidden
+  // until there is something to say, so it does not shift the layout.
+  statusLabel_ = new QLabel(this);
+  statusLabel_->setObjectName(QStringLiteral("dropStatusLabel"));
+  statusLabel_->setWordWrap(true);
+  statusLabel_->setVisible(false);
+  outer->addWidget(statusLabel_);
+
   // --- list / empty state --------------------------------------------------
   stack_ = new QStackedWidget(this);
   stack_->setObjectName(QStringLiteral("recentStack"));
@@ -270,13 +360,17 @@ void StartPage::buildUi() {
   emptyTitle->setFont(emptyFont);
   emptyLayout->addWidget(emptyTitle);
   auto* emptyHint =
-      new QLabel(QStringLiteral("把两个文件夹拖到这里也能新建对比（即将支持）"), emptyPage_);
+      new QLabel(QStringLiteral("把两个文件夹拖到这里开始对比，或拖入两个文件直接比较内容"),
+                 emptyPage_);
   emptyHint->setProperty("dim", true);
   emptyHint->setAlignment(Qt::AlignCenter);
   emptyHint->setWordWrap(true);
   emptyLayout->addWidget(emptyHint);
   emptyLayout->addStretch(1);
   stack_->addWidget(emptyPage_);
+
+  // Painted over the list area only while a valid pair is dragged.
+  dropOverlay_ = new DropOverlay(stack_);
 
   outer->addWidget(stack_, 1);
 
@@ -316,6 +410,10 @@ void StartPage::updateCountLabel() {
 }
 
 void StartPage::beginNewComparison() {
+  // A folder pick supersedes whatever was half-dropped.
+  clearPendingItem();
+  clearStatusText();
+
   // Start where the user last compared, if that folder still exists.
   QString startDir = QDir::homePath();
   for (const RecentEntry& entry : store_.entries()) {
@@ -342,6 +440,9 @@ void StartPage::openItem(int row) {
     showMissingPathPrompt(row);
     return;
   }
+  // Opening something else supersedes the half-finished drop.
+  clearPendingItem();
+  clearStatusText();
   emit openRequested(entry);
 }
 
@@ -396,6 +497,290 @@ void StartPage::showContextMenu(const QPoint& position) {
   }
 }
 
+// --- drag and drop ---------------------------------------------------------
+
+void StartPage::installDropTargets() {
+  setAcceptDrops(true);
+
+  // Qt delivers drag/drop events to the widget under the cursor, so every
+  // descendant is made a drop target and this page filters the events. That
+  // turns the whole window — list, empty state, toolbar — into one drop area.
+  const QList<QWidget*> descendants = findChildren<QWidget*>();
+  for (QWidget* widget : descendants) {
+    widget->setAcceptDrops(true);
+    widget->installEventFilter(this);
+  }
+  if (dropOverlay_ != nullptr) {
+    dropOverlay_->setGeometry(stack_->rect());
+    dropOverlay_->raise();
+  }
+}
+
+bool StartPage::eventFilter(QObject* watched, QEvent* event) {
+  auto* widget = qobject_cast<QWidget*>(watched);
+  if (widget == nullptr) return QWidget::eventFilter(watched, event);
+
+  switch (event->type()) {
+    case QEvent::Resize:
+    case QEvent::Show:
+      if (widget == stack_ && dropOverlay_ != nullptr) {
+        dropOverlay_->setGeometry(stack_->rect());
+        dropOverlay_->raise();
+      }
+      break;
+    case QEvent::KeyPress:
+      // Escape cancels the remembered single drop.
+      if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape && hasPendingItem_) {
+        clearPendingItem();
+        clearStatusText();
+        event->accept();
+        return true;
+      }
+      break;
+    case QEvent::DragEnter: {
+      auto* drag = static_cast<QDragEnterEvent*>(event);
+      const bool accepted =
+          previewDrop(dropAreaPosition(widget, drag->position()), drag->mimeData());
+      if (accepted) {
+        drag->setDropAction(Qt::CopyAction);
+        drag->accept();
+      } else {
+        drag->ignore();
+      }
+      return true;
+    }
+    case QEvent::DragMove: {
+      auto* drag = static_cast<QDragMoveEvent*>(event);
+      const bool accepted =
+          previewDrop(dropAreaPosition(widget, drag->position()), drag->mimeData());
+      if (accepted) {
+        drag->setDropAction(Qt::CopyAction);
+        drag->accept();
+      } else {
+        drag->ignore();
+      }
+      return true;
+    }
+    case QEvent::DragLeave:
+      handleDragLeave();
+      event->accept();
+      return true;
+    case QEvent::Drop: {
+      auto* drop = static_cast<QDropEvent*>(event);
+      handleDrop(dropAreaPosition(widget, drop->position()), drop->mimeData());
+      drop->setDropAction(Qt::CopyAction);
+      drop->accept();
+      return true;
+    }
+    default:
+      break;
+  }
+  return QWidget::eventFilter(watched, event);
+}
+
+void StartPage::dragEnterEvent(QDragEnterEvent* event) {
+  const bool accepted = previewDrop(dropAreaPosition(this, event->position()), event->mimeData());
+  if (accepted) {
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+  } else {
+    event->ignore();
+  }
+}
+
+void StartPage::dragMoveEvent(QDragMoveEvent* event) {
+  const bool accepted = previewDrop(dropAreaPosition(this, event->position()), event->mimeData());
+  if (accepted) {
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+  } else {
+    event->ignore();
+  }
+}
+
+void StartPage::dragLeaveEvent(QDragLeaveEvent* event) {
+  handleDragLeave();
+  event->accept();
+}
+
+void StartPage::dropEvent(QDropEvent* event) {
+  handleDrop(dropAreaPosition(this, event->position()), event->mimeData());
+  event->setDropAction(Qt::CopyAction);
+  event->accept();
+}
+
+QPoint StartPage::dropAreaPosition(const QWidget* source, const QPointF& position) const {
+  if (source == nullptr || stack_ == nullptr) return QPoint();
+  return stack_->mapFromGlobal(source->mapToGlobal(position.toPoint()));
+}
+
+QVector<StartPage::DroppedItem> StartPage::collectDropItems(const QMimeData* mime,
+                                                            const QPoint& areaPosition) const {
+  QVector<DroppedItem> items;
+  if (mime == nullptr || !mime->hasUrls()) return items;
+  for (const QUrl& url : mime->urls()) {
+    // Only local file paths are meaningful here; a drag carrying web URLs or
+    // text is not something the comparison can use.
+    if (!url.isLocalFile()) return {};
+    DroppedItem item;
+    item.path = QDir::toNativeSeparators(url.toLocalFile());
+    item.areaPosition = areaPosition;
+    const QFileInfo info(item.path);
+    item.directory = info.isDir();
+    item.valid = item.directory || info.isFile();
+    items.append(item);
+  }
+  return items;
+}
+
+StartPage::DropPlan StartPage::planDrop(const QVector<DroppedItem>& items) const {
+  const auto pairOutcome = [](const DroppedItem& first, const DroppedItem& second) {
+    if (!first.valid || !second.valid) return DropOutcome::Invalid;
+    if (first.directory != second.directory) return DropOutcome::Mixed;
+    return first.directory ? DropOutcome::PairDirectories : DropOutcome::PairFiles;
+  };
+
+  DropPlan plan;
+  if (items.isEmpty()) return plan;
+  if (items.size() > 2) {
+    plan.outcome = DropOutcome::TooMany;
+    return plan;
+  }
+  if (items.size() == 2) {
+    // A simultaneous drop of two URLs carries a single position, so the pair
+    // is ordered by the URLs themselves.
+    plan.first = items.at(0);
+    plan.second = items.at(1);
+    plan.outcome = pairOutcome(plan.first, plan.second);
+    return plan;
+  }
+  if (hasPendingItem_) {
+    // The remembered item keeps the position it was dropped at, which is what
+    // makes the left/right half assignment work across two separate drops.
+    plan.first = pendingItem_;
+    plan.second = items.at(0);
+    plan.outcome = pairOutcome(plan.first, plan.second);
+    return plan;
+  }
+  plan.first = items.at(0);
+  plan.outcome = DropOutcome::Pending;
+  return plan;
+}
+
+bool StartPage::previewDrop(const QPoint& areaPosition, const QMimeData* mime) {
+  dragActive_ = true;
+  const QVector<DroppedItem> items = collectDropItems(mime, areaPosition);
+  const DropPlan plan = planDrop(items);
+  const bool pair = plan.outcome == DropOutcome::PairDirectories ||
+                    plan.outcome == DropOutcome::PairFiles;
+  if (pair) {
+    showDropOverlay();
+  } else {
+    hideDropOverlay();
+  }
+  // Invalid drags are still accepted so that dropping them can show the hint;
+  // completely foreign drags are not accepted at all.
+  return plan.outcome != DropOutcome::Ignore;
+}
+
+void StartPage::handleDragLeave() {
+  dragActive_ = false;
+  // A leave also fires while the cursor moves from one child widget to the
+  // next; hide deferred so the following enter can keep the overlay up.
+  QTimer::singleShot(0, this, [this]() {
+    if (!dragActive_) hideDropOverlay();
+  });
+}
+
+void StartPage::handleDrop(const QPoint& areaPosition, const QMimeData* mime) {
+  dragActive_ = false;
+  hideDropOverlay();
+
+  const QVector<DroppedItem> items = collectDropItems(mime, areaPosition);
+  const DropPlan plan = planDrop(items);
+
+  const int half = std::max(1, stack_->width() / 2);
+  const auto sidesFor = [half](const DroppedItem& first, const DroppedItem& second) {
+    const bool firstIsLeft = first.areaPosition.x() < half;
+    const bool secondIsLeft = second.areaPosition.x() < half;
+    if (firstIsLeft != secondIsLeft) {
+      return firstIsLeft ? std::make_pair(first.path, second.path)
+                         : std::make_pair(second.path, first.path);
+    }
+    // Both on the same half: keep the order the pair arrived in.
+    return std::make_pair(first.path, second.path);
+  };
+
+  switch (plan.outcome) {
+    case DropOutcome::Ignore:
+      return;
+    case DropOutcome::TooMany:
+      setStatusText(QStringLiteral("拖入两个文件夹或两个文件"), true);
+      return;
+    case DropOutcome::Mixed:
+      setStatusText(QStringLiteral("不能把文件和文件夹放在一起对比"), true);
+      return;
+    case DropOutcome::Invalid:
+      setStatusText(QStringLiteral("拖入两个文件夹或两个文件"), true);
+      return;
+    case DropOutcome::Pending:
+      setPendingItem(plan.first);
+      return;
+    case DropOutcome::PairDirectories:
+    case DropOutcome::PairFiles: {
+      const std::pair<QString, QString> sides = sidesFor(plan.first, plan.second);
+      clearPendingItem();
+      clearStatusText();
+      if (plan.outcome == DropOutcome::PairDirectories) {
+        emit comparisonRequested(sides.first, sides.second);
+      } else {
+        emit fileComparisonRequested(sides.first, sides.second);
+      }
+      return;
+    }
+  }
+}
+
+void StartPage::showDropOverlay() {
+  if (dropOverlay_ == nullptr) return;
+  dropOverlay_->setGeometry(stack_->rect());
+  dropOverlay_->raise();
+  dropOverlay_->show();
+}
+
+void StartPage::hideDropOverlay() {
+  if (dropOverlay_ != nullptr) dropOverlay_->hide();
+}
+
+void StartPage::setPendingItem(const DroppedItem& item) {
+  hasPendingItem_ = true;
+  pendingItem_ = item;
+  const QString kind = item.directory ? QStringLiteral("文件夹") : QStringLiteral("文件");
+  setStatusText(QStringLiteral("已选择 %1，再拖入一个%2").arg(segmentName(item.path), kind),
+                false);
+}
+
+void StartPage::clearPendingItem() {
+  hasPendingItem_ = false;
+  pendingItem_ = DroppedItem();
+}
+
+void StartPage::setStatusText(const QString& text, bool error) {
+  if (statusLabel_ == nullptr) return;
+  statusLabel_->setText(text);
+  // Token colours only: red for a rejected drop, dim for the pending hint.
+  statusLabel_->setStyleSheet(QStringLiteral("color: %1;")
+                                  .arg(QLatin1String(error ? tokens::kStatusDifferent
+                                                           : tokens::kTextDim)));
+  statusLabel_->setVisible(!text.isEmpty());
+}
+
+void StartPage::clearStatusText() {
+  if (statusLabel_ == nullptr) return;
+  statusLabel_->clear();
+  statusLabel_->setVisible(false);
+}
+
 void StartPage::closeEvent(QCloseEvent* event) {
   // The controller owns the lifetime decision; closing here only reports it.
   emit closed();
@@ -403,7 +788,10 @@ void StartPage::closeEvent(QCloseEvent* event) {
 }
 
 void StartPage::showEvent(QShowEvent* event) {
-  // Relative timestamps ("5 分钟前") age while the window is hidden.
+  // Relative timestamps ("5 分钟前") age while the window is hidden, and a drag
+  // cannot survive being hidden.
+  dragActive_ = false;
+  hideDropOverlay();
   rebuildList();
   QWidget::showEvent(event);
 }
