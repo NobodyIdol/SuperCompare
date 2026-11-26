@@ -198,8 +198,8 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.6")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.6").arg(displayName_));
+                     ? QStringLiteral("SuperCompare 0.7")
+                     : QStringLiteral("%1 \u2014 SuperCompare 0.7").arg(displayName_));
   resize(1120, 720);
   setMinimumSize(680, 420);
 

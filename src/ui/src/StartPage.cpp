@@ -28,6 +28,7 @@
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -36,6 +37,7 @@
 #include <functional>
 #include <utility>
 
+#include "AboutDialog.h"
 #include "theme.h"
 
 namespace sc::ui {
@@ -253,7 +255,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.6 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.7 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
@@ -284,6 +286,16 @@ void StartPage::buildUi() {
   header->addLayout(titles, 0);
   header->addStretch(1);
 
+  // The license texts must be reachable without opening a comparison first.
+  // A flat tool button keeps it unobtrusive next to the primary action.
+  auto* aboutButton = new QToolButton(this);
+  aboutButton->setObjectName(QStringLiteral("aboutButton"));
+  aboutButton->setText(QStringLiteral("关于"));
+  aboutButton->setToolTip(QStringLiteral("版本信息、许可证与第三方声明"));
+  aboutButton->setCursor(Qt::PointingHandCursor);
+  aboutButton->setAutoRaise(true);
+  header->addWidget(aboutButton, 0, Qt::AlignVCenter);
+
   auto* newButton = new QPushButton(QStringLiteral("新建对比"), this);
   newButton->setObjectName(QStringLiteral("newComparisonButton"));
   newButton->setProperty("accent", true);
@@ -291,6 +303,11 @@ void StartPage::buildUi() {
   newButton->setMinimumHeight(40);
   newButton->setCursor(Qt::PointingHandCursor);
   header->addWidget(newButton, 0, Qt::AlignVCenter);
+
+  connect(aboutButton, &QToolButton::clicked, this, [this]() {
+    AboutDialog dialog(this);
+    dialog.exec();
+  });
 
   outer->addLayout(header);
 

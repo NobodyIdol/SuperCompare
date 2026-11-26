@@ -72,9 +72,11 @@ class MainWindow final : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
-  /// Keeps Del / Ctrl+Left / Ctrl+Right usable inside the path and ignore edits:
-  /// accepting ShortcutOverride gives the key back to the editor and suppresses
-  /// the window-level mark shortcut.
+  /// Gives Del, Space and the unmodified arrow keys back to the path/ignore
+  /// editors: accepting ShortcutOverride suppresses the window-level shortcuts
+  /// so the line edit keeps its normal editing behaviour. Alt+Left / Alt+Right
+  /// are deliberately not accepted, so the mark shortcuts still fire while a
+  /// path field has the focus.
   bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
@@ -86,6 +88,7 @@ class MainWindow final : public QMainWindow {
   void buildUi();
   void buildMenu();
   void connectSignals();
+  void createShortcutActions();
   void createMarkActions();
 
   void browseInto(QLineEdit* edit, const QString& title);
@@ -95,6 +98,14 @@ class MainWindow final : public QMainWindow {
   void updateProgress(std::uint64_t scanned);
   void applyDifferenceFilter(bool enabled);
   void updateCountsText();
+
+  /// Navigation and help that the shortcut system needs.
+  void selectNextDifference();
+  void toggleMarkInSelection();
+  void focusIgnoreRules();
+  void clearStatusText();
+  void showShortcuts();
+  void showAbout();
 
   /// Opens the non-modal text detail window for one row of either tree.
   void openDetailWindow(const QModelIndex& index);
@@ -154,6 +165,16 @@ class MainWindow final : public QMainWindow {
   QAction* deleteLeftAction_ = nullptr;
   QAction* deleteRightAction_ = nullptr;
   QAction* clearMarksAction_ = nullptr;
+  /// Shortcut-only actions (no menu page of their own) built from the shared
+  /// table in ShortcutsDialog.h: refresh, swap, next difference, ignore-rule
+  /// focus, close and Esc. The 帮助 menu keeps its own actions local to
+  /// buildMenu().
+  QAction* refreshAction_ = nullptr;
+  QAction* swapAction_ = nullptr;
+  QAction* nextDifferenceAction_ = nullptr;
+  QAction* focusIgnoreAction_ = nullptr;
+  QAction* closeWindowAction_ = nullptr;
+  QAction* clearStatusAction_ = nullptr;
   /// Set while a context menu is open so the mark actions know which pane they
   /// belong to; the menu itself has the focus, not the tree.
   QTreeView* markContextView_ = nullptr;

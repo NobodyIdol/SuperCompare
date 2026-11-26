@@ -26,8 +26,22 @@ qt_add_executable(supercompare-ui
   src/SessionStore.h
   src/StartPage.cpp
   src/StartPage.h
+  src/AboutDialog.cpp
+  src/AboutDialog.h
+  src/ShortcutsDialog.cpp
+  src/ShortcutsDialog.h
   src/theme.cpp
   src/theme.h
+)
+
+# Legal texts embedded under :/legal/ for the About dialog.
+qt_add_resources(supercompare-ui "legal_resources"
+  PREFIX "/legal"
+  BASE "../../"
+  FILES
+    ../../LICENSE
+    ../../NOTICE
+    ../../THIRD_PARTY_NOTICES.md
 )
 
 target_link_libraries(supercompare-ui PRIVATE Qt6::Widgets SuperCompare::core)

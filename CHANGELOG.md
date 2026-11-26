@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] — 2026-11-26
+
+Keyboard shortcuts, and the license texts reachable from inside the app.
+
+![Start page with the About entry](docs/images/v0.7-help.png)
+
+### Added
+
+- **Shortcuts**: F5 refresh, F6 swap, Alt+→ / Alt+← mark a sync direction,
+  Alt+↓ jump to the next difference, Space toggle a mark, Ctrl+F focus the ignore
+  rules, Ctrl+W close the window, Esc clear the status hint, Ctrl+N new
+  comparison, F7 / Shift+F7 in the detail window.
+- **快捷键 dialog (F1)** listing every binding, grouped by 文件 / 对比 / 同步 /
+  详细窗口. The bindings are generated from one table, so the help cannot drift
+  from the real keys.
+- **关于 dialog**: version, copyright, license line and the build toolchain, with
+  viewers for the Apache-2.0 text, the NOTICE and the third-party inventory.
+  Both the main window (帮助 menu) and the start page (关于 button) open it.
+- The legal texts are embedded in the executable as Qt resources, so the About
+  dialog works even when the binary is copied somewhere without the files.
+
+### Changed
+
+- Sync marks move from Ctrl+→ / Ctrl+← to Alt+→ / Alt+←. Alt+arrow is the
+  spelling the design document and file managers use; Ctrl+arrow is also what a
+  text field wants for word navigation, so the old binding was always fighting
+  the editors.
+
+### Notes
+
+- Space is scoped to the two trees: with focus in a path or rule field it types
+  a space instead of marking.
+- The 第三方声明 viewer shows NOTICE and THIRD_PARTY_NOTICES.md in one place,
+  separated by file headings.
+
 ## [0.6.0] — 2026-11-23
 
 Drag two folders (or two files) onto the start page to compare them.

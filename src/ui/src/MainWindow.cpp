@@ -27,6 +27,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -48,8 +49,10 @@
 #include "supercompare/fs/sync.hpp"
 #include "supercompare/util/progress.hpp"
 
-#include "FolderCompareModel.h"
+#include "AboutDialog.h"
 #include "DetailWindow.h"
+#include "FolderCompareModel.h"
+#include "ShortcutsDialog.h"
 
 namespace {
 
@@ -191,6 +194,28 @@ QString operationText(const sc::fs::SyncOp& op) {
   return {};
 }
 
+/// The direction Space applies to an unmarked row: a file that is only on the
+/// left (or newer / older / different there) goes to the right; a file that is
+/// only on the right comes over to the left. `None` means "no sensible
+/// direction", which is also what the toggle does then.
+sc::fs::SyncAction suggestedMark(const sc::fs::Entry& entry) {
+  if (entry.kind == sc::fs::EntryKind::Directory) return sc::fs::SyncAction::None;
+  switch (entry.status) {
+    case sc::fs::EntryStatus::LeftOnly:
+    case sc::fs::EntryStatus::Newer:
+    case sc::fs::EntryStatus::Older:
+    case sc::fs::EntryStatus::Different:
+      return entry.hasL ? sc::fs::SyncAction::CopyToRight : sc::fs::SyncAction::None;
+    case sc::fs::EntryStatus::RightOnly:
+      return entry.hasR ? sc::fs::SyncAction::CopyToLeft : sc::fs::SyncAction::None;
+    case sc::fs::EntryStatus::Same:
+    case sc::fs::EntryStatus::Filtered:
+    case sc::fs::EntryStatus::Error:
+      break;
+  }
+  return sc::fs::SyncAction::None;
+}
+
 /// Modal confirmation for a plan. Returns true when the user accepted and the
 /// plan contains at least one operation.
 bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
@@ -210,8 +235,13 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
   header->setStyleSheet(QStringLiteral("font-weight:600;"));
   layout->addWidget(header);
 
-  auto* hint = new QLabel(QStringLiteral("删除的文件会移入回收站；覆盖后保留源文件的时间戳。"),
-                          &dialog);
+  auto* hint = new QLabel(
+      QStringLiteral("删除的文件会移入回收站；覆盖后保留源文件的时间戳。\n"
+                     "标记方向：%1 / %2，%3 切换标记。")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::CopyToRight),
+               sc::shortcuts::keysText(sc::shortcuts::Id::CopyToLeft),
+               sc::shortcuts::keysText(sc::shortcuts::Id::ToggleMark)),
+      &dialog);
   hint->setProperty("dim", true);
   layout->addWidget(hint);
 
@@ -453,6 +483,7 @@ void MainWindow::buildUi() {
   row->addWidget(new QLabel(QStringLiteral("左"), toolbar_));
 
   leftPathEdit_ = new QLineEdit(toolbar_);
+  leftPathEdit_->setObjectName(QStringLiteral("leftPathEdit"));
   leftPathEdit_->setPlaceholderText(QStringLiteral("选择左侧文件夹…"));
   leftPathEdit_->setClearButtonEnabled(true);
   row->addWidget(leftPathEdit_, 1);
@@ -465,12 +496,15 @@ void MainWindow::buildUi() {
   swapButton_ = new QPushButton(QStringLiteral("\u21C4"), toolbar_);  // "⇄"
   swapButton_->setObjectName(QStringLiteral("swapButton"));
   swapButton_->setFixedWidth(36);
-  swapButton_->setToolTip(QStringLiteral("交换左右文件夹"));
+  swapButton_->setToolTip(
+      QStringLiteral("交换左右文件夹 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::SwapPaths)));
   row->addWidget(swapButton_);
 
   row->addWidget(new QLabel(QStringLiteral("右"), toolbar_));
 
   rightPathEdit_ = new QLineEdit(toolbar_);
+  rightPathEdit_->setObjectName(QStringLiteral("rightPathEdit"));
   rightPathEdit_->setPlaceholderText(QStringLiteral("选择右侧文件夹…"));
   rightPathEdit_->setClearButtonEnabled(true);
   row->addWidget(rightPathEdit_, 1);
@@ -489,7 +523,9 @@ void MainWindow::buildUi() {
   row->addWidget(compareButton_);
 
   refreshButton_ = new QPushButton(QStringLiteral("刷新"), toolbar_);
-  refreshButton_->setToolTip(QStringLiteral("重新扫描当前左右文件夹"));
+  refreshButton_->setToolTip(
+      QStringLiteral("重新扫描当前左右文件夹 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::Refresh)));
   row->addWidget(refreshButton_);
 
   modeCombo_ = new QComboBox(toolbar_);
@@ -519,19 +555,27 @@ void MainWindow::buildUi() {
   syncRow->addWidget(ignoreLabel);
 
   ignoreEdit_ = new QLineEdit(toolbar_);
+  ignoreEdit_->setObjectName(QStringLiteral("ignoreEdit"));
   ignoreEdit_->setPlaceholderText(QStringLiteral("忽略规则，分号分隔，如 *.tmp; build/"));
   ignoreEdit_->setClearButtonEnabled(true);
   ignoreEdit_->setToolTip(
       QStringLiteral("忽略规则，分号分隔，只作用于当前对比会话。\n"
                      "* 匹配任意字符（不跨目录），** 匹配任意层级目录，? 匹配单个字符。\n"
                      "以 / 结尾的规则会连同整个目录一起跳过。\n"
-                     "例如：*.tmp; build/; **/node_modules"));
+                     "例如：*.tmp; build/; **/node_modules\n"
+                     "点击这里后可用 %1 快速聚焦。")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::FocusIgnoreRules)));
   syncRow->addWidget(ignoreEdit_, 1);
 
   syncRow->addSpacing(8);
 
   syncCountLabel_ = new QLabel(QStringLiteral("待同步 0 项"), toolbar_);
   syncCountLabel_->setProperty("dim", true);
+  syncCountLabel_->setToolTip(
+      QStringLiteral("%1 复制到右侧，%2 复制到左侧，%3 切换选中行的标记。")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::CopyToRight),
+               sc::shortcuts::keysText(sc::shortcuts::Id::CopyToLeft),
+               sc::shortcuts::keysText(sc::shortcuts::Id::ToggleMark)));
   syncRow->addWidget(syncCountLabel_);
 
   syncButton_ = new QPushButton(QStringLiteral("同步…"), toolbar_);
@@ -545,7 +589,9 @@ void MainWindow::buildUi() {
   splitter_->setHandleWidth(6);
   splitter_->setChildrenCollapsible(false);
   leftView_ = new QTreeView(splitter_);
+  leftView_->setObjectName(QStringLiteral("leftView"));
   rightView_ = new QTreeView(splitter_);
+  rightView_->setObjectName(QStringLiteral("rightView"));
   configureView(leftView_, model_, /*leftSide=*/true);
   configureView(rightView_, model_, /*leftSide=*/false);
   splitter_->addWidget(leftView_);
@@ -586,8 +632,8 @@ void MainWindow::buildUi() {
   compareButton_->setCursor(Qt::PointingHandCursor);
   refreshButton_->setCursor(Qt::PointingHandCursor);
 
-  // Del / Ctrl+Left / Ctrl+Right must keep editing text instead of triggering
-  // the window-level mark shortcuts; see eventFilter().
+  // Del, Space and the unmodified arrow keys must keep editing text instead of
+  // triggering the window-level shortcuts; see eventFilter().
   for (QLineEdit* edit : {leftPathEdit_, rightPathEdit_, ignoreEdit_}) {
     edit->installEventFilter(this);
   }
@@ -597,17 +643,36 @@ void MainWindow::buildUi() {
 
 void MainWindow::buildMenu() {
   // The start page owns the entry flow; this menu only asks the controller,
-  // which keeps the two window types from reaching into each other.
+  // which keeps the two window types from reaching into each other. Every
+  // key binding comes from the shared table in ShortcutsDialog.h.
   QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("文件"));
 
   auto* newAction = fileMenu->addAction(QStringLiteral("新建对比"));
-  newAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
-  newAction->setToolTip(QStringLiteral("打开开始页面并新建对比 (Ctrl+N)"));
+  newAction->setObjectName(QStringLiteral("actionNewComparison"));
+  newAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::NewComparison));
+  newAction->setToolTip(
+      QStringLiteral("打开开始页面并新建对比 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::NewComparison)));
   connect(newAction, &QAction::triggered, this, &MainWindow::newComparisonRequested);
 
   auto* startAction = fileMenu->addAction(QStringLiteral("开始页面"));
   startAction->setToolTip(QStringLiteral("显示开始页面"));
   connect(startAction, &QAction::triggered, this, &MainWindow::showStartPageRequested);
+
+  QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助"));
+
+  auto* shortcutsAction = helpMenu->addAction(QStringLiteral("快捷键"));
+  shortcutsAction->setObjectName(QStringLiteral("actionShowShortcuts"));
+  shortcutsAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::ShowShortcuts));
+  shortcutsAction->setToolTip(
+      QStringLiteral("显示全部快捷键 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ShowShortcuts)));
+  connect(shortcutsAction, &QAction::triggered, this, &MainWindow::showShortcuts);
+
+  auto* aboutAction = helpMenu->addAction(QStringLiteral("关于"));
+  aboutAction->setObjectName(QStringLiteral("actionAbout"));
+  aboutAction->setToolTip(QStringLiteral("版本、许可证与第三方声明"));
+  connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 }
 
 void MainWindow::setSession(const QString& mode, const QStringList& excludes) {
@@ -621,6 +686,7 @@ void MainWindow::setSession(const QString& mode, const QStringList& excludes) {
 }
 
 void MainWindow::connectSignals() {
+  createShortcutActions();
   createMarkActions();
 
   connect(compareButton_, &QPushButton::clicked, this, &MainWindow::startCompare);
@@ -701,40 +767,111 @@ void MainWindow::connectSignals() {
   mirrorExpansion(rightView_, leftView_);
 }
 
+/// Creates the window-level actions that have no menu page of their own. Every
+/// key sequence is taken from the shared table in ShortcutsDialog.h, so the
+/// help window and the live bindings cannot drift apart.
+void MainWindow::createShortcutActions() {
+  const auto makeAction = [this](sc::shortcuts::Id id, const char* objectName) -> QAction* {
+    auto* action = new QAction(sc::shortcuts::actionText(id), this);
+    action->setObjectName(QString::fromLatin1(objectName));
+    action->setShortcut(sc::shortcuts::key(id));
+    action->setToolTip(QStringLiteral("%1 (%2)")
+                           .arg(sc::shortcuts::actionText(id),
+                                sc::shortcuts::keysText(id)));
+    addAction(action);  // window-level shortcut
+    return action;
+  };
+
+  refreshAction_ = makeAction(sc::shortcuts::Id::Refresh, "actionRefresh");
+  connect(refreshAction_, &QAction::triggered, this, &MainWindow::startCompare);
+
+  swapAction_ = makeAction(sc::shortcuts::Id::SwapPaths, "actionSwapPaths");
+  connect(swapAction_, &QAction::triggered, this, &MainWindow::swapPaths);
+
+  nextDifferenceAction_ = makeAction(sc::shortcuts::Id::NextDifference, "actionNextDifference");
+  connect(nextDifferenceAction_, &QAction::triggered, this, &MainWindow::selectNextDifference);
+
+  focusIgnoreAction_ = makeAction(sc::shortcuts::Id::FocusIgnoreRules, "actionFocusIgnoreRules");
+  connect(focusIgnoreAction_, &QAction::triggered, this, &MainWindow::focusIgnoreRules);
+
+  closeWindowAction_ = makeAction(sc::shortcuts::Id::CloseWindow, "actionCloseWindow");
+  connect(closeWindowAction_, &QAction::triggered, this, &QWidget::close);
+
+  // A dismissal rather than an operation: it stays enabled and the handler
+  // refuses to interrupt a scan or a sync.
+  clearStatusAction_ = makeAction(sc::shortcuts::Id::ClearStatus, "actionClearStatus");
+  connect(clearStatusAction_, &QAction::triggered, this, &MainWindow::clearStatusText);
+
+  // Space is scoped to the trees instead of the window: a Space typed into a
+  // path or ignore-rules field must reach the editor and nothing else.
+  const auto installMarkToggle = [this](QTreeView* view) {
+    auto* shortcut = new QShortcut(sc::shortcuts::key(sc::shortcuts::Id::ToggleMark), view);
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(shortcut, &QShortcut::activated, this, &MainWindow::toggleMarkInSelection);
+  };
+  installMarkToggle(leftView_);
+  installMarkToggle(rightView_);
+}
+
 void MainWindow::createMarkActions() {
-  const auto makeMarkAction = [this](const QString& text, const QKeySequence& shortcut,
+  const auto makeMarkAction = [this](const char* objectName, sc::shortcuts::Id id,
                                      sc::fs::SyncAction action) -> QAction* {
-    auto* markAction = new QAction(text, this);
-    if (!shortcut.isEmpty()) markAction->setShortcut(shortcut);
+    auto* markAction = new QAction(sc::shortcuts::actionText(id), this);
+    markAction->setObjectName(QString::fromLatin1(objectName));
+    markAction->setShortcut(sc::shortcuts::key(id));
+    markAction->setToolTip(QStringLiteral("%1 (%2)")
+                               .arg(sc::shortcuts::actionText(id),
+                                    sc::shortcuts::keysText(id)));
     connect(markAction, &QAction::triggered, this,
             [this, action]() { applyMarkAction(action); });
     addAction(markAction);  // window-level shortcut
     return markAction;
   };
 
-  copyToRightAction_ = makeMarkAction(QStringLiteral("复制到右侧"),
-                                      QKeySequence(Qt::CTRL | Qt::Key_Right),
-                                      sc::fs::SyncAction::CopyToRight);
-  copyToLeftAction_ = makeMarkAction(QStringLiteral("复制到左侧"),
-                                     QKeySequence(Qt::CTRL | Qt::Key_Left),
+  copyToRightAction_ =
+      makeMarkAction("actionMarkCopyRight", sc::shortcuts::Id::CopyToRight,
+                     sc::fs::SyncAction::CopyToRight);
+  copyToLeftAction_ = makeMarkAction("actionMarkCopyLeft", sc::shortcuts::Id::CopyToLeft,
                                      sc::fs::SyncAction::CopyToLeft);
-  deleteLeftAction_ =
-      makeMarkAction(QStringLiteral("删除左侧"), QKeySequence(), sc::fs::SyncAction::DeleteLeft);
-  deleteRightAction_ =
-      makeMarkAction(QStringLiteral("删除右侧"), QKeySequence(), sc::fs::SyncAction::DeleteRight);
 
-  clearMarksAction_ = new QAction(QStringLiteral("清除标记"), this);
-  clearMarksAction_->setShortcut(QKeySequence::Delete);
+  // The deletions have no key of their own: a destructive action belongs in the
+  // context menu, not on a keystroke that is easy to hit by accident.
+  deleteLeftAction_ = new QAction(QStringLiteral("删除左侧"), this);
+  deleteLeftAction_->setObjectName(QStringLiteral("actionMarkDeleteLeft"));
+  deleteLeftAction_->setToolTip(QStringLiteral("将左侧的文件移入回收站"));
+  connect(deleteLeftAction_, &QAction::triggered, this,
+          [this]() { applyMarkAction(sc::fs::SyncAction::DeleteLeft); });
+  addAction(deleteLeftAction_);
+
+  deleteRightAction_ = new QAction(QStringLiteral("删除右侧"), this);
+  deleteRightAction_->setObjectName(QStringLiteral("actionMarkDeleteRight"));
+  deleteRightAction_->setToolTip(QStringLiteral("将右侧的文件移入回收站"));
+  connect(deleteRightAction_, &QAction::triggered, this,
+          [this]() { applyMarkAction(sc::fs::SyncAction::DeleteRight); });
+  addAction(deleteRightAction_);
+
+  clearMarksAction_ = new QAction(sc::shortcuts::actionText(sc::shortcuts::Id::ClearMarks), this);
+  clearMarksAction_->setObjectName(QStringLiteral("actionClearMarks"));
+  clearMarksAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::ClearMarks));
+  clearMarksAction_->setToolTip(
+      QStringLiteral("清除选中行的标记 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ClearMarks)));
   connect(clearMarksAction_, &QAction::triggered, this, [this]() { clearMarksInSelection(); });
   addAction(clearMarksAction_);
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
   if (event->type() == QEvent::ShortcutOverride) {
-    const int key = static_cast<QKeyEvent*>(event)->key();
-    if (key == Qt::Key_Delete || key == Qt::Key_Left || key == Qt::Key_Right) {
-      // Accepting the override suppresses the window shortcut so the text
-      // editor keeps its normal Del / Ctrl+Left / Ctrl+Right behaviour.
+    auto* keyEvent = static_cast<QKeyEvent*>(event);
+    const int key = keyEvent->key();
+    const bool altHeld = (keyEvent->modifiers() & Qt::AltModifier) != 0;
+    // Del, Space and the plain/Ctrl arrows belong to the text editor. Alt+Left
+    // and Alt+Right are deliberately not accepted, so the mark shortcuts stay
+    // usable while a path or rules field has the focus.
+    if (key == Qt::Key_Delete || key == Qt::Key_Space ||
+        ((key == Qt::Key_Left || key == Qt::Key_Right) && !altHeld)) {
+      // Accepting the override suppresses the window shortcut so the editor
+      // keeps its normal editing behaviour.
       event->accept();
       return true;
     }
@@ -838,6 +975,145 @@ void MainWindow::openDetailForPath(const QString& relativePath) {
       stack.push_back(result->children_begin(entry)[i]);
     }
   }
+}
+
+void MainWindow::selectNextDifference() {
+  if (scanning_ || syncing_ || !model_->hasResult()) return;
+  QTreeView* view = activeView();
+  if (view == nullptr) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  // Pre-order walk of the rows the model exposes. The "only differences" filter
+  // is already baked into rowCount(), so hidden rows are skipped for free.
+  std::vector<QModelIndex> order;
+  std::vector<QModelIndex> stack;
+  for (int row = model_->rowCount() - 1; row >= 0; --row) {
+    stack.push_back(model_->index(row, 0));  // reversed, so popping yields view order
+  }
+  while (!stack.empty()) {
+    const QModelIndex index = stack.back();
+    stack.pop_back();
+    order.push_back(index);
+    for (int row = model_->rowCount(index) - 1; row >= 0; --row) {
+      stack.push_back(model_->index(row, 0, index));
+    }
+  }
+  if (order.empty()) return;
+
+  // The current index may sit in any column, so rows are matched by their entry
+  // id instead of by QModelIndex equality.
+  const QModelIndex current = view->currentIndex();
+  std::size_t start = 0;
+  if (current.isValid()) {
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      if (order[i].internalId() == current.internalId()) {
+        start = i + 1;  // the row after the current one; wraps below
+        break;
+      }
+    }
+  }
+
+  for (std::size_t step = 0; step < order.size(); ++step) {
+    const QModelIndex& candidate = order[(start + step) % order.size()];
+    const auto entryIndex = static_cast<std::uint32_t>(candidate.internalId());
+    if (entryIndex >= result->size()) continue;
+    if (result->at(entryIndex).status == sc::fs::EntryStatus::Same) continue;
+
+    // Expand the ancestors so the row is really on screen, then select it: the
+    // mark actions work on the selection, not on the current index.
+    for (QModelIndex parent = candidate.parent(); parent.isValid(); parent = parent.parent()) {
+      view->expand(parent);
+    }
+    view->selectionModel()->setCurrentIndex(
+        candidate, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    view->scrollTo(candidate, QAbstractItemView::PositionAtCenter);
+    view->setFocus(Qt::ShortcutFocusReason);
+    return;
+  }
+}
+
+void MainWindow::toggleMarkInSelection() {
+  if (scanning_ || syncing_ || !model_->hasResult()) return;
+  QTreeView* view = activeView();
+  if (view == nullptr) return;
+  const sc::fs::ScanResult* result = model_->result();
+  if (result == nullptr) return;
+
+  // One Space press: every selected row that already carries a mark is cleared,
+  // every unmarked row gets the direction its status suggests. Rows without a
+  // suggestion (Same, Error) stay unmarked.
+  for (const std::uint32_t entryIndex : selectedEntries(view)) {
+    if (entryIndex >= result->size()) continue;
+    const sc::fs::Entry& entry = result->at(entryIndex);
+
+    if (entry.kind == sc::fs::EntryKind::Directory) {
+      // A directory stands for its whole subtree: one Space either clears every
+      // mark below it, or marks each file the way that file's status wants.
+      std::vector<std::uint32_t> stack{entryIndex};
+      std::vector<std::uint32_t> files;
+      bool hasMark = false;
+      while (!stack.empty()) {
+        const std::uint32_t index = stack.back();
+        stack.pop_back();
+        if (index >= result->size()) continue;
+        if (model_->markOf(index) != sc::fs::SyncAction::None) hasMark = true;
+        const sc::fs::Entry& node = result->at(index);
+        if (node.kind != sc::fs::EntryKind::Directory) {
+          files.push_back(index);
+          continue;
+        }
+        const std::size_t children = result->children_count(node);
+        const std::uint32_t* childIndices = result->children_begin(node);
+        for (std::size_t i = 0; i < children; ++i) stack.push_back(childIndices[i]);
+      }
+      for (const std::uint32_t file : files) {
+        if (hasMark) {
+          model_->setMark(file, sc::fs::SyncAction::None);
+          continue;
+        }
+        const sc::fs::SyncAction direction = suggestedMark(result->at(file));
+        if (direction != sc::fs::SyncAction::None &&
+            entrySupportsAction(file, direction)) {
+          model_->setMark(file, direction);
+        }
+      }
+      continue;
+    }
+
+    if (model_->markOf(entryIndex) != sc::fs::SyncAction::None) {
+      model_->setMark(entryIndex, sc::fs::SyncAction::None);
+      continue;
+    }
+    const sc::fs::SyncAction direction = suggestedMark(entry);
+    if (direction != sc::fs::SyncAction::None && entrySupportsAction(entryIndex, direction)) {
+      model_->setMark(entryIndex, direction);
+    }
+  }
+  updateMarkActions();
+}
+
+void MainWindow::focusIgnoreRules() {
+  if (ignoreEdit_ == nullptr) return;
+  ignoreEdit_->setFocus(Qt::ShortcutFocusReason);
+  ignoreEdit_->selectAll();
+}
+
+void MainWindow::clearStatusText() {
+  // Esc dismisses the transient hint in the status bar. It never aborts a scan
+  // or a sync; those have their own cancel button and their own progress text.
+  if (scanning_ || syncing_) return;
+  statusBar()->clearMessage();
+}
+
+void MainWindow::showShortcuts() {
+  ShortcutsDialog dialog(this);
+  dialog.exec();
+}
+
+void MainWindow::showAbout() {
+  AboutDialog dialog(this);
+  dialog.exec();
 }
 
 sc::fs::CompareMode MainWindow::currentMode() const {
@@ -1223,9 +1499,17 @@ bool MainWindow::canClearAnySelected(QTreeView* view) const {
 }
 
 void MainWindow::updateMarkActions(QTreeView* view) {
+  // The shortcut-only actions follow the same readiness rules as the buttons
+  // that do the same thing: an action that would do nothing is disabled, so
+  // its key is dead rather than surprising.
+  const bool idle = !scanning_ && !syncing_;
+  if (refreshAction_ != nullptr) refreshAction_->setEnabled(idle);
+  if (swapAction_ != nullptr) swapAction_->setEnabled(idle);
+  const bool ready = idle && model_->hasResult();
+  if (nextDifferenceAction_ != nullptr) nextDifferenceAction_->setEnabled(ready);
+
   QAction* const actions[] = {copyToRightAction_, copyToLeftAction_, deleteLeftAction_,
                               deleteRightAction_, clearMarksAction_};
-  const bool ready = !scanning_ && !syncing_ && model_->hasResult();
   if (!ready) {
     for (QAction* action : actions) {
       if (action != nullptr) action->setEnabled(false);
