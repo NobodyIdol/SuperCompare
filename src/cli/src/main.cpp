@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
       std::transform(extension.begin(), extension.end(), extension.begin(),
                      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
       const bool tabular = extension == ".csv" || extension == ".tsv" ||
-                           extension == ".xlsx" || extension == ".xlsm";
+                           extension == ".xlsx" || extension == ".xlsm" || extension == ".xls";
 
       if (tabular && !options.forceText) {
         const auto table_begin = std::chrono::steady_clock::now();

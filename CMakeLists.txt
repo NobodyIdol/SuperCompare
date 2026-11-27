@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(SuperCompare
-        VERSION 0.7.0
+        VERSION 0.8.0
         DESCRIPTION "File and folder comparison tool with first-class CSV/Excel support"
         LANGUAGES CXX)
 

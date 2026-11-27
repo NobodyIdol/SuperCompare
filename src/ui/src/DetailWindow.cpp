@@ -81,7 +81,8 @@ bool isTableCellExtension(const QString& path) {
   if (path.isEmpty()) return false;
   const QString suffix = QFileInfo(path).suffix().toLower();
   return suffix == QLatin1String("csv") || suffix == QLatin1String("tsv") ||
-         suffix == QLatin1String("txt") || suffix == QLatin1String("xlsx");
+         suffix == QLatin1String("txt") || suffix == QLatin1String("xlsx") ||
+           suffix == QLatin1String("xls");
 }
 
 /// True when both existing sides of the pair can be read as tables. A missing
@@ -198,8 +199,8 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.7")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.7").arg(displayName_));
+                     ? QStringLiteral("SuperCompare 0.8")
+                     : QStringLiteral("%1 \u2014 SuperCompare 0.8").arg(displayName_));
   resize(1120, 720);
   setMinimumSize(680, 420);
 

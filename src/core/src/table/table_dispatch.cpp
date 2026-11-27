@@ -7,9 +7,10 @@
 
 namespace sc::table {
 
-// Defined in xlsx_reader.cpp; kept in its own translation unit so the rest of
-// the table engine can be linked and tested without the xlsx reader.
+// The format readers live in their own translation units so the rest of the
+// table engine can be linked and tested without them.
 Workbook load_xlsx(const std::string& path);
+Workbook load_xls(const std::string& path);
 
 Workbook load_table(const std::string& path) {
   std::string extension = std::filesystem::path(path).extension().string();
@@ -17,6 +18,9 @@ Workbook load_table(const std::string& path) {
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   if (extension == ".xlsx" || extension == ".xlsm") {
     return load_xlsx(path);
+  }
+  if (extension == ".xls") {
+    return load_xls(path);
   }
   return load_csv(path);
 }

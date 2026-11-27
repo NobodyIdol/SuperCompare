@@ -34,7 +34,8 @@ column, changed from what to what*, not a whole row smeared red.
 - [x] **M3.5** Start page and recent comparisons with mode/rules restored
 - [x] **M3.6** Drag two folders or two files onto the start page to compare
 - [x] **M3.7** Shortcut system with an F1 cheat sheet, and an About dialog that shows the license and third-party notices
-- [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
+- [x] **M4a** Legacy `.xls` (BIFF8) reading, compared like any other spreadsheet
+- [ ] **M4b** Streaming xlsx backend, installer package
 - [ ] **M3** CSV / XLSX table compare: column mapping, row alignment, cell-level diff
 - [ ] **M4** Streaming xlsx backend, `.xls`, installer with About page
 - [ ] Later: three-way merge, binary and image comparison

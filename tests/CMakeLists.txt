@@ -25,6 +25,11 @@ target_link_libraries(supercompare_tests
   PRIVATE SuperCompare::core Catch2::Catch2WithMain
 )
 
+# Fixtures live in the source tree; the test binary runs from the build tree.
+target_compile_definitions(supercompare_tests PRIVATE
+  SUPERCOMPARE_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures"
+)
+
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 catch_discover_tests(supercompare_tests)

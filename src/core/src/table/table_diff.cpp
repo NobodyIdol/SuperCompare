@@ -57,7 +57,7 @@ std::string format_date(std::int64_t serial) {
   const std::uint64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
   const std::uint64_t mp = (5 * doy + 2) / 153;
   const std::uint64_t day = doy - (153 * mp + 2) / 5 + 1;
-  const std::uint64_t month = mp + (mp < 10 ? 3 : 9);
+  const std::uint64_t month = mp + (mp < 10 ? 3 : -9);
   const std::int64_t year = year_base + (month <= 2 ? 1 : 0);
 
   char buffer[24];

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -185,6 +186,58 @@ TEST_CASE("dates render from their serial", "[table]") {
   cell.kind = CellKind::Date;
   cell.dateSerial = 45000;  // 2023-03-15
   CHECK(cell_text(cell) == "2023-03-15");
+}
+
+TEST_CASE("date rendering is correct in the last quarter of the year", "[table]") {
+  // Regression: the civil-date conversion used +9 instead of -9 for the months
+  // after October, which turned January into "19" and November into "11" only
+  // by luck. March was the only month the original test covered.
+  auto render = [](std::int64_t serial) {
+    Cell cell;
+    cell.kind = CellKind::Date;
+    cell.dateSerial = serial;
+    return cell_text(cell);
+  };
+  CHECK(render(45231) == "2023-11-01");
+  CHECK(render(45261) == "2023-12-01");
+  CHECK(render(45292) == "2024-01-01");
+}
+
+TEST_CASE("xls workbooks load with typed cells", "[table]") {
+  const Workbook workbook = load_table(std::string(SUPERCOMPARE_FIXTURES) + "/xls-left.xls");
+  REQUIRE(workbook.sheets.size() == 2);
+  const Sheet& sheet = workbook.sheets.front();
+  CHECK(sheet.name == "Data");
+  REQUIRE(sheet.rowCount() == 4);
+  CHECK(sheet.columnCount() == 5);
+
+  CHECK(sheet.at(0, 0).text == "id");
+  CHECK(sheet.at(1, 0).kind == CellKind::Number);
+  CHECK(sheet.at(1, 0).number == 1.0);
+  CHECK(sheet.at(1, 1).text == "alpha");
+  CHECK(sheet.at(1, 2).number == 100.0);
+  CHECK(sheet.at(1, 3).kind == CellKind::Date);
+  CHECK(cell_text(sheet.at(1, 3)) == "2023-01-01");
+  CHECK(sheet.at(1, 4).kind == CellKind::Bool);
+  CHECK(sheet.at(1, 4).text == "true");
+}
+
+TEST_CASE("two xls workbooks compare like any other table", "[table]") {
+  const Workbook left = load_table(std::string(SUPERCOMPARE_FIXTURES) + "/xls-left.xls");
+  const Workbook right = load_table(std::string(SUPERCOMPARE_FIXTURES) + "/xls-right.xls");
+  const TableDiff diff = diff_tables(left.sheets.front(), right.sheets.front(), default_options());
+
+  CHECK(diff.keyColumn == 0);  // id
+  CHECK(diff.summary.rowsAdded == 1);
+  CHECK(diff.summary.rowsChanged == 1);
+  CHECK(diff.summary.cellsChanged == 1);
+  CHECK(diff.summary.columnsMatched == 5);
+}
+
+TEST_CASE("an xls that is not a workbook is rejected clearly", "[table]") {
+  TempCsv bogus(".xls", "this is not a compound file");
+  CHECK_THROWS_WITH(load_table(bogus.path.string()),
+                    Catch::Matchers::ContainsSubstring("Compound File"));
 }
 
 TEST_CASE("a UTF-8 BOM does not break the first column", "[table]") {

@@ -14,6 +14,7 @@ add_library(supercompare_core STATIC
   src/table/table_loader.cpp
   src/table/table_dispatch.cpp
   src/table/table_diff.cpp
+  src/table/xls_reader.cpp
   src/table/xlsx_reader.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../third-party/pugixml/pugixml.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/../../third-party/miniz/miniz.c

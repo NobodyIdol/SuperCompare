@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] — 2026-11-27
+
+Legacy `.xls` workbooks.
+
+![A legacy .xls compared in the table view](docs/images/v0.8-xls.png)
+
+### Added
+
+- **`.xls` reader** (Excel 97-2003): parses the Compound File Binary container and
+  the BIFF8 record stream directly, so the core keeps its promise of no Qt and no
+  iconv dependency. Handles shared and inline strings, numbers, RK/MULRK
+  encodings, booleans, errors, formulas (cached values), the 1904 date system and
+  date formats from the XF/FORMAT tables.
+- `.xls` files open in the table view and compare like any other spreadsheet,
+  including key-column detection and cell-level highlighting.
+- The CLI treats `.xls` as a spreadsheet too.
+- `scripts/make-xls-fixtures.py` regenerates the two committed fixtures with
+  `xlwt`, so the tests stay hermetic.
+
+### Fixed
+
+- **Date rendering was wrong from November onwards**: the calendar conversion
+  used `+9` where the algorithm needs `-9`, so November and December rendered as
+  months 11/12 only by coincidence and January came out as month 19. The
+  original test only covered March. Regression tests now cover Nov, Dec and Jan.
+- Trailing empty rows and columns left by writers that treat the DIMENSIONS
+  record as a count (not a last index) are trimmed.
+
+### Notes
+
+- Excel 5.0/95 (BIFF5) files are rejected with a clear message asking for a
+  re-save as `.xlsx`; their strings use a locale code page and supporting them
+  properly needs a code-page table this reader deliberately avoids.
+
 ## [0.7.0] — 2026-11-26
 
 Keyboard shortcuts, and the license texts reachable from inside the app.
