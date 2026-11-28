@@ -38,6 +38,8 @@ QKeySequence key(Id id) {
   switch (id) {
     case Id::NewComparison:
       return QKeySequence(Qt::CTRL | Qt::Key_N);
+    case Id::CompareFiles:
+      return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N);
     case Id::CloseWindow:
       return QKeySequence(Qt::CTRL | Qt::Key_W);
     case Id::Refresh:
@@ -84,7 +86,8 @@ QString actionText(Id id) {
 
 const QVector<Row>& rows() {
   static const QVector<Row> table = {
-      {Id::NewComparison, Group::File, QStringLiteral("新建对比")},
+      {Id::NewComparison, Group::File, QStringLiteral("新建对比（选择两个文件夹）")},
+      {Id::CompareFiles, Group::File, QStringLiteral("对比两个文件")},
       {Id::CloseWindow, Group::File, QStringLiteral("关闭当前窗口")},
 
       {Id::Refresh, Group::Compare, QStringLiteral("重新对比")},

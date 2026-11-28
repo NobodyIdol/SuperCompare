@@ -22,6 +22,7 @@ namespace sc::shortcuts {
 /// One bindable action of the main window (plus the two detail-window rows).
 enum class Id {
   NewComparison,
+  CompareFiles,
   CloseWindow,
   Refresh,
   SwapPaths,

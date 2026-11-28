@@ -659,6 +659,12 @@ void MainWindow::buildMenu() {
   startAction->setToolTip(QStringLiteral("显示开始页面"));
   connect(startAction, &QAction::triggered, this, &MainWindow::showStartPageRequested);
 
+  // Comparing two individual files does not need folders around them.
+  auto* compareFilesAction = fileMenu->addAction(QStringLiteral("对比文件…"));
+  compareFilesAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::CompareFiles));
+  compareFilesAction->setToolTip(QStringLiteral("选择两个文件直接比较内容 (Ctrl+Shift+N)"));
+  connect(compareFilesAction, &QAction::triggered, this, &MainWindow::chooseFilesForComparison);
+
   QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助"));
 
   auto* shortcutsAction = helpMenu->addAction(QStringLiteral("快捷键"));
@@ -1104,6 +1110,19 @@ void MainWindow::clearStatusText() {
   // or a sync; those have their own cancel button and their own progress text.
   if (scanning_ || syncing_) return;
   statusBar()->clearMessage();
+}
+
+void MainWindow::chooseFilesForComparison() {
+  const QString filter = QStringLiteral(
+      "可对比的文件 (*.csv *.tsv *.txt *.xlsx *.xls *.xlsm *.log *.json *.xml *.md);;所有文件 (*)");
+  const QString left = QFileDialog::getOpenFileName(
+      this, QStringLiteral("选择左侧文件"), leftPathEdit_ != nullptr ? leftPathEdit_->text() : QString(),
+      filter);
+  if (left.isEmpty()) return;
+  const QString right = QFileDialog::getOpenFileName(
+      this, QStringLiteral("选择右侧文件"), QFileInfo(left).absolutePath(), filter);
+  if (right.isEmpty()) return;
+  emit fileComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
 }
 
 void MainWindow::showShortcuts() {

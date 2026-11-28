@@ -58,7 +58,7 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   // The controller tracks open comparisons by destruction, so a closed window
   // must be destroyed instead of merely hidden.
   window->setAttribute(Qt::WA_DeleteOnClose, true);
-  window->setWindowTitle(QStringLiteral("SuperCompare 0.8"));
+  window->setWindowTitle(QStringLiteral("SuperCompare 0.9"));
   window->resize(1280, 800);
   windows_.append(window);
 
@@ -66,6 +66,8 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   connect(window, &MainWindow::newComparisonRequested, this,
           &AppController::handleNewComparisonRequested);
   connect(window, &MainWindow::showStartPageRequested, this, &AppController::showStartPage);
+  connect(window, &MainWindow::fileComparisonRequested, this,
+          &AppController::handleFileComparisonRequested);
   connect(window, &QObject::destroyed, this, [this, window]() { handleWindowDestroyed(window); });
 
   // Restore the remembered mode/rules before the first scan; a new comparison

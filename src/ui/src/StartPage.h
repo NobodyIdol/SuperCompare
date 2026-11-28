@@ -39,6 +39,9 @@ class StartPage final : public QWidget {
   /// Cancelling either dialog aborts silently.
   void beginNewComparison();
 
+  /// Asks for two files and opens a direct content comparison.
+  void beginFileComparison();
+
   /// Rebuilds the list from the store. Needed after the store changed outside
   /// this widget and when relative timestamps must be refreshed.
   void reload();

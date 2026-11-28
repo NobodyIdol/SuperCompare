@@ -255,7 +255,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.8 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.9 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
@@ -303,6 +303,17 @@ void StartPage::buildUi() {
   newButton->setMinimumHeight(40);
   newButton->setCursor(Qt::PointingHandCursor);
   header->addWidget(newButton, 0, Qt::AlignVCenter);
+
+  // Two individual files are a comparison too - an Excel pair should not have to
+  // be wrapped in folders first.
+  auto* fileButton = new QPushButton(QStringLiteral("对比文件"), this);
+  fileButton->setObjectName(QStringLiteral("compareFilesButton"));
+  fileButton->setMinimumHeight(40);
+  fileButton->setToolTip(QStringLiteral("选择两个文件直接比较内容"));
+  fileButton->setCursor(Qt::PointingHandCursor);
+  header->addWidget(fileButton, 0, Qt::AlignVCenter);
+
+  connect(fileButton, &QPushButton::clicked, this, &StartPage::beginFileComparison);
 
   connect(aboutButton, &QToolButton::clicked, this, [this]() {
     AboutDialog dialog(this);
@@ -448,6 +459,30 @@ void StartPage::beginNewComparison() {
   if (right.isEmpty()) return;  // cancelled at the second step
 
   emit newComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
+}
+
+void StartPage::beginFileComparison() {
+  clearPendingItem();
+  clearStatusText();
+
+  QString start_dir = QDir::homePath();
+  for (const RecentEntry& entry : store_.entries()) {
+    if (pathExists(entry.left)) {
+      start_dir = entry.left;
+      break;
+    }
+  }
+
+  const QString filter = QStringLiteral(
+      "可对比的文件 (*.csv *.tsv *.txt *.xlsx *.xls *.xlsm *.log *.json *.xml *.md);;所有文件 (*)");
+  const QString left =
+      QFileDialog::getOpenFileName(this, QStringLiteral("选择左侧文件"), start_dir, filter);
+  if (left.isEmpty()) return;  // cancelled at the first step
+  const QString right = QFileDialog::getOpenFileName(this, QStringLiteral("选择右侧文件"),
+                                                     QFileInfo(left).absolutePath(), filter);
+  if (right.isEmpty()) return;  // cancelled at the second step
+
+  emit fileComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
 }
 
 void StartPage::openItem(int row) {

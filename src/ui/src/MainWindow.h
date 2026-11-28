@@ -67,6 +67,8 @@ class MainWindow final : public QMainWindow {
 
   /// `文件 > 新建对比` (Ctrl+N): the controller runs the new-comparison flow.
   void newComparisonRequested();
+  /// `文件 > 对比文件…`: two files were chosen for a direct content comparison.
+  void fileComparisonRequested(const QString& left, const QString& right);
   /// `文件 > 开始页面`: the controller re-shows the start page.
   void showStartPageRequested();
 
@@ -106,6 +108,8 @@ class MainWindow final : public QMainWindow {
   void clearStatusText();
   void showShortcuts();
   void showAbout();
+  /// Asks for two files and asks the controller to compare them.
+  void chooseFilesForComparison();
 
   /// Opens the non-modal text detail window for one row of either tree.
   void openDetailWindow(const QModelIndex& index);

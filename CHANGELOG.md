@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] — 2026-11-28
+
+Compare two files directly, without wrapping them in folders first.
+
+![Comparison chooser on the start page](docs/images/v0.9-files.png)
+
+### Added
+
+- **对比文件** on the start page: pick two files and their contents are compared
+  straight away — CSV, XLSX and XLS land in the table view, text files in the
+  line diff.
+- **文件 › 对比文件…** in the comparison window (Ctrl+Shift+N) does the same, so
+  a file pair can be opened without going back to the start page.
+- The binding is registered in the shortcut table, so F1 lists it.
+
+### Notes
+
+- Dropping two files on the start page already did this; the button and the menu
+  item make it discoverable instead of hidden behind a gesture.
+- File pairs are still not written to the recent list: those entries reopen as
+  folder comparisons.
+
 ## [0.8.0] — 2026-11-27
 
 Legacy `.xls` workbooks.
