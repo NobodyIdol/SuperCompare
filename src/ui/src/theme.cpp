@@ -77,6 +77,11 @@ QLineEdit {
   selection-background-color: @accent@;
   selection-color: #FFFFFF;
 }
+#toolbarDivider {
+  background: @border@;
+  margin: 6px 2px;
+}
+
 QLineEdit:hover {
   border-color: @borderStrong@;
 }

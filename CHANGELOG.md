@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] — 2026-11-29
+
+One toolbar row instead of two.
+
+![Comparison settings and ignore rules on one strip](docs/images/v0.12-toolbar.png)
+
+### Changed
+
+- **忽略 / 待同步 / 同步…** moved onto the row with 对比, so the window has a
+  single control strip above the paths. The rule field takes the leftover width,
+  which gives it more room than it had on its own row.
+- A hairline separates the comparison settings from the ignore/sync group; without
+  it the two clusters read as one long run of controls.
+
 ## [0.11.0] — 2026-11-29
 
 The comparison controls moved to their own strip.

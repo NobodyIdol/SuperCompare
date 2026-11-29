@@ -9,7 +9,7 @@
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.11"));
+  QApplication::setApplicationVersion(QStringLiteral("0.12"));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
   // The icon is embedded, so the window and the taskbar match the executable.

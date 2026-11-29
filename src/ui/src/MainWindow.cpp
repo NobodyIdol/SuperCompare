@@ -20,6 +20,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
+#include <QFrame>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -549,19 +550,26 @@ void MainWindow::buildUi() {
   differencesOnlyCheck_->setChecked(true);
   differencesOnlyCheck_->setToolTip(QStringLiteral("隐藏两侧完全相同的子目录"));
   actionRow->addWidget(differencesOnlyCheck_);
-  actionRow->addStretch(1);
 
   toolbarLayout->addLayout(actionRow);
   toolbarLayout->addLayout(row);
 
   // Second toolbar row: ignore rules (session scoped) and the sync controls.
-  auto* syncRow = new QHBoxLayout();
-  syncRow->setContentsMargins(0, 0, 0, 0);
-  syncRow->setSpacing(6);
+  // Ignore rules and the sync controls belong on the same strip: both act on
+  // the comparison as a whole, and the rule field absorbs the leftover width.
+  // A hairline keeps the comparison settings from reading as one cluster with
+  // the ignore rules.
+  actionRow->addSpacing(6);
+  auto* divider = new QFrame(toolbar_);
+  divider->setObjectName(QStringLiteral("toolbarDivider"));
+  divider->setFixedWidth(1);
+  divider->setFrameShape(QFrame::NoFrame);
+  actionRow->addWidget(divider);
+  actionRow->addSpacing(6);
 
   auto* ignoreLabel = new QLabel(QStringLiteral("忽略"), toolbar_);
   ignoreLabel->setProperty("dim", true);
-  syncRow->addWidget(ignoreLabel);
+  actionRow->addWidget(ignoreLabel);
 
   ignoreEdit_ = new QLineEdit(toolbar_);
   ignoreEdit_->setObjectName(QStringLiteral("ignoreEdit"));
@@ -574,9 +582,9 @@ void MainWindow::buildUi() {
                      "例如：*.tmp; build/; **/node_modules\n"
                      "点击这里后可用 %1 快速聚焦。")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::FocusIgnoreRules)));
-  syncRow->addWidget(ignoreEdit_, 1);
+  actionRow->addWidget(ignoreEdit_, 1);
 
-  syncRow->addSpacing(8);
+  actionRow->addSpacing(8);
 
   syncCountLabel_ = new QLabel(QStringLiteral("待同步 0 项"), toolbar_);
   syncCountLabel_->setProperty("dim", true);
@@ -585,14 +593,12 @@ void MainWindow::buildUi() {
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::CopyToRight),
                sc::shortcuts::keysText(sc::shortcuts::Id::CopyToLeft),
                sc::shortcuts::keysText(sc::shortcuts::Id::ToggleMark)));
-  syncRow->addWidget(syncCountLabel_);
+  actionRow->addWidget(syncCountLabel_);
 
   syncButton_ = new QPushButton(QStringLiteral("同步…"), toolbar_);
   syncButton_->setEnabled(false);
   syncButton_->setToolTip(QStringLiteral("预览并执行已标记的同步操作"));
-  syncRow->addWidget(syncButton_);
-
-  toolbarLayout->addLayout(syncRow);
+  actionRow->addWidget(syncButton_);
 
   splitter_ = new QSplitter(Qt::Horizontal, central);
   splitter_->setHandleWidth(6);
