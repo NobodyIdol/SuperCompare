@@ -58,7 +58,7 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   // The controller tracks open comparisons by destruction, so a closed window
   // must be destroyed instead of merely hidden.
   window->setAttribute(Qt::WA_DeleteOnClose, true);
-  window->setWindowTitle(QStringLiteral("SuperCompare 0.10"));
+  window->setWindowTitle(QStringLiteral("SuperCompare 0.11"));
   window->resize(1280, 800);
   windows_.append(window);
 

@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] — 2026-11-29
+
+The comparison controls moved to their own strip.
+
+![Actions above the folder paths](docs/images/v0.11-toolbar.png)
+
+### Changed
+
+- **对比 / 刷新 / 对比类型 / 只显示差异** now sit on a row directly under the menu
+  bar, above the folder paths. They apply to the whole comparison rather than to
+  one path field, and separating them stops the path edits from being squeezed
+  when the window is narrow.
+- The window starts with the cursor in the left path field instead of on the
+  mode combo, whose focus ring was the loudest thing on screen at launch.
+
 ## [0.10.0] — 2026-11-29
 
 An icon.

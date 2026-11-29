@@ -450,6 +450,9 @@ MainWindow::MainWindow(QWidget* parent)
   // The checkbox starts checked, so the model must start filtered too.
   model_->setShowOnlyDifferences(differencesOnlyCheck_->isChecked());
   connectSignals();
+  // Start with the cursor where the user is most likely to type, not on the
+  // mode combo (whose focus ring is loud at startup).
+  leftPathEdit_->setFocus(Qt::OtherFocusReason);
   updateSyncUi();
   updateMarkActions();
 }
@@ -475,6 +478,12 @@ void MainWindow::buildUi() {
   auto* toolbarLayout = new QVBoxLayout(toolbar_);
   toolbarLayout->setContentsMargins(0, 0, 0, 0);
   toolbarLayout->setSpacing(6);
+
+  // The actions get their own strip directly under the menu bar, above the
+  // folder paths: they apply to the comparison as a whole, not to one field.
+  auto* actionRow = new QHBoxLayout();
+  actionRow->setContentsMargins(0, 0, 0, 0);
+  actionRow->setSpacing(6);
 
   auto* row = new QHBoxLayout();
   row->setContentsMargins(0, 0, 0, 0);
@@ -514,19 +523,17 @@ void MainWindow::buildUi() {
   browseRightButton_->setToolTip(QStringLiteral("选择右侧文件夹"));
   row->addWidget(browseRightButton_);
 
-  row->addSpacing(8);
-
   compareButton_ = new QPushButton(QStringLiteral("对比"), toolbar_);
   compareButton_->setProperty("accent", true);
   compareButton_->setMinimumWidth(78);
   compareButton_->setToolTip(QStringLiteral("开始对比 (Enter)"));
-  row->addWidget(compareButton_);
+  actionRow->addWidget(compareButton_);
 
   refreshButton_ = new QPushButton(QStringLiteral("刷新"), toolbar_);
   refreshButton_->setToolTip(
       QStringLiteral("重新扫描当前左右文件夹 (%1)")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::Refresh)));
-  row->addWidget(refreshButton_);
+  actionRow->addWidget(refreshButton_);
 
   modeCombo_ = new QComboBox(toolbar_);
   modeCombo_->addItem(QStringLiteral("快速（大小+时间）"),
@@ -536,13 +543,15 @@ void MainWindow::buildUi() {
   modeCombo_->setMinimumWidth(150);
   modeCombo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   modeCombo_->setToolTip(QStringLiteral("对比模式"));
-  row->addWidget(modeCombo_);
+  actionRow->addWidget(modeCombo_);
 
   differencesOnlyCheck_ = new QCheckBox(QStringLiteral("只显示差异"), toolbar_);
   differencesOnlyCheck_->setChecked(true);
   differencesOnlyCheck_->setToolTip(QStringLiteral("隐藏两侧完全相同的子目录"));
-  row->addWidget(differencesOnlyCheck_);
+  actionRow->addWidget(differencesOnlyCheck_);
+  actionRow->addStretch(1);
 
+  toolbarLayout->addLayout(actionRow);
   toolbarLayout->addLayout(row);
 
   // Second toolbar row: ignore rules (session scoped) and the sync controls.
