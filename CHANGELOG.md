@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] — 2026-11-29
+
+### Fixed
+
+- **A console window no longer appears behind the app.** The UI target was
+  configured with `WIN32_EXECUTABLE FALSE`, so MinGW linked a console-subsystem
+  binary and Windows attached a black window on every launch. It is now a GUI
+  subsystem binary; verified by reading the PE header (subsystem 2 instead of 3).
+  The CLI stays a console tool, which is what scripts want.
+- Trade-off worth knowing: a GUI-subsystem program has no console, so `qWarning`
+  diagnostics no longer surface anywhere. Nothing in the shipping paths relies on
+  them; they only existed for development.
+
 ## [0.9.0] — 2026-11-28
 
 Compare two files directly, without wrapping them in folders first.

@@ -46,7 +46,9 @@ qt_add_resources(supercompare-ui "legal_resources"
 
 target_link_libraries(supercompare-ui PRIVATE Qt6::Widgets SuperCompare::core)
 
-set_target_properties(supercompare-ui PROPERTIES WIN32_EXECUTABLE FALSE)
+# A GUI subsystem binary: without this MinGW links a console application and
+# Windows opens a black window behind the app. The CLI stays a console tool.
+set_target_properties(supercompare-ui PROPERTIES WIN32_EXECUTABLE TRUE)
 
 if(MSVC)
   target_compile_options(supercompare-ui PRIVATE /utf-8)
