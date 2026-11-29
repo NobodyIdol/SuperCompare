@@ -1,6 +1,7 @@
 #include "AboutDialog.h"
 
 #include <QDialog>
+#include <QIcon>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
@@ -60,6 +61,11 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
 
   // Product name and version both come from the core, so the About box cannot
   // claim a version the binary does not have.
+  auto* mark = new QLabel(this);
+  mark->setPixmap(QIcon(QStringLiteral(":/app/appicon.png")).pixmap(56, 56));
+  mark->setFixedSize(56, 56);
+  layout->addWidget(mark);
+
   auto* title = new QLabel(QString::fromStdString(sc::version_string()), this);
   title->setObjectName(QStringLiteral("aboutVersionLabel"));
   QFont titleFont = title->font();

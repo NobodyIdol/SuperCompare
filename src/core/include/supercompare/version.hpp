@@ -7,8 +7,8 @@ namespace sc {
 
 inline constexpr std::string_view kProjectName{"SuperCompare"};
 inline constexpr int kVersionMajor{0};
-inline constexpr int kVersionMinor{9};
-inline constexpr int kVersionPatch{1};
+inline constexpr int kVersionMinor{10};
+inline constexpr int kVersionPatch{0};
 
 /// Semantic version, e.g. "0.1.0".
 [[nodiscard]] std::string version();

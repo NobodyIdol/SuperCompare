@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QIcon>
 #include <QString>
 #include <QStringList>
 
@@ -8,8 +9,11 @@
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.9"));
+  QApplication::setApplicationVersion(QStringLiteral("0.10"));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
+
+  // The icon is embedded, so the window and the taskbar match the executable.
+  QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/appicon.png")));
 
   sc::ui::applyDarkPalette(app);
   app.setStyleSheet(sc::ui::styleSheet());

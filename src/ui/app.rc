@@ -1,0 +1,4 @@
+// The icon Explorer and the taskbar show for the executable itself.
+#include <windows.h>
+
+IDI_APPICON ICON "resources/appicon.ico"

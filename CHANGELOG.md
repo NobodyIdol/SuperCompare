@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] — 2026-11-29
+
+An icon.
+
+<img src="docs/images/appicon.png" width="96" alt="SuperCompare icon">
+
+### Added
+
+- **Application icon**: a yellow rounded square with "SC". The `.ico` is compiled
+  into the executable through a Windows resource script, so Explorer, the
+  taskbar and Alt-Tab show it; the PNG is embedded for Qt, which draws it in the
+  title bar and in the About dialog.
+- Multi-size icon (256 down to 16). Below 24 px the mark switches to a single
+  "S", because two letters at 16 px are an unreadable smudge.
+- `scripts/make-icon.py` regenerates the .ico and .png from code, so the icon is
+  not an opaque binary someone has to guess how to edit.
+
 ## [0.9.1] — 2026-11-29
 
 ### Fixed

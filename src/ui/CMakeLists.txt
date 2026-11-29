@@ -44,6 +44,20 @@ qt_add_resources(supercompare-ui "legal_resources"
     ../../THIRD_PARTY_NOTICES.md
 )
 
+# Application icon: the .ico goes into the executable's resources so Explorer and
+# the taskbar show it, the PNG is what Qt draws in the window and title bar.
+if(WIN32)
+  target_sources(supercompare-ui PRIVATE app.rc)
+endif()
+
+qt_add_resources(supercompare-ui "app_resources"
+  PREFIX "/app"
+  BASE "resources"
+  FILES
+    resources/appicon.png
+    resources/appicon.ico
+)
+
 target_link_libraries(supercompare-ui PRIVATE Qt6::Widgets SuperCompare::core)
 
 # A GUI subsystem binary: without this MinGW links a console application and

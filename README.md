@@ -1,3 +1,5 @@
+<img src="docs/images/appicon.png" width="72" alt="SuperCompare icon">
+
 # SuperCompare
 
 English | [简体中文](README.zh-CN.md)

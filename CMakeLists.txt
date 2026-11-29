@@ -1,9 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(SuperCompare
-        VERSION 0.9.1
+        VERSION 0.10.0
         DESCRIPTION "File and folder comparison tool with first-class CSV/Excel support"
         LANGUAGES CXX)
+
+# The Windows executable icon lives in a .rc file, which needs the RC language.
+if(WIN32)
+  enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
