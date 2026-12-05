@@ -9,7 +9,6 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QEvent>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
 #include <QFrame>
@@ -28,7 +27,6 @@
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
 #include <QTimer>
-#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -37,7 +35,7 @@
 #include <functional>
 #include <utility>
 
-#include "AboutDialog.h"
+#include "PathPickerDialog.h"
 #include "theme.h"
 
 namespace sc::ui {
@@ -255,7 +253,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.12 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.13 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
@@ -280,45 +278,21 @@ void StartPage::buildUi() {
   productFont.setWeight(QFont::DemiBold);
   product->setFont(productFont);
   titles->addWidget(product);
-  auto* subtitle = new QLabel(QStringLiteral("选择两个文件夹开始对比"), this);
+  auto* subtitle = new QLabel(QStringLiteral("选择两个文件夹或两个文件开始对比"), this);
   subtitle->setProperty("dim", true);
   titles->addWidget(subtitle);
   header->addLayout(titles, 0);
   header->addStretch(1);
-
-  // The license texts must be reachable without opening a comparison first.
-  // A flat tool button keeps it unobtrusive next to the primary action.
-  auto* aboutButton = new QToolButton(this);
-  aboutButton->setObjectName(QStringLiteral("aboutButton"));
-  aboutButton->setText(QStringLiteral("关于"));
-  aboutButton->setToolTip(QStringLiteral("版本信息、许可证与第三方声明"));
-  aboutButton->setCursor(Qt::PointingHandCursor);
-  aboutButton->setAutoRaise(true);
-  header->addWidget(aboutButton, 0, Qt::AlignVCenter);
 
   auto* newButton = new QPushButton(QStringLiteral("新建对比"), this);
   newButton->setObjectName(QStringLiteral("newComparisonButton"));
   newButton->setProperty("accent", true);
   newButton->setMinimumWidth(150);
   newButton->setMinimumHeight(40);
+  newButton->setToolTip(
+      QStringLiteral("左侧选择文件夹，右侧也只能选文件夹；左侧选择文件，右侧也只能选文件"));
   newButton->setCursor(Qt::PointingHandCursor);
   header->addWidget(newButton, 0, Qt::AlignVCenter);
-
-  // Two individual files are a comparison too - an Excel pair should not have to
-  // be wrapped in folders first.
-  auto* fileButton = new QPushButton(QStringLiteral("对比文件"), this);
-  fileButton->setObjectName(QStringLiteral("compareFilesButton"));
-  fileButton->setMinimumHeight(40);
-  fileButton->setToolTip(QStringLiteral("选择两个文件直接比较内容"));
-  fileButton->setCursor(Qt::PointingHandCursor);
-  header->addWidget(fileButton, 0, Qt::AlignVCenter);
-
-  connect(fileButton, &QPushButton::clicked, this, &StartPage::beginFileComparison);
-
-  connect(aboutButton, &QToolButton::clicked, this, [this]() {
-    AboutDialog dialog(this);
-    dialog.exec();
-  });
 
   outer->addLayout(header);
 
@@ -388,8 +362,7 @@ void StartPage::buildUi() {
   emptyTitle->setFont(emptyFont);
   emptyLayout->addWidget(emptyTitle);
   auto* emptyHint =
-      new QLabel(QStringLiteral("把两个文件夹拖到这里开始对比，或拖入两个文件直接比较内容"),
-                 emptyPage_);
+      new QLabel(QStringLiteral("把两个文件夹或两个文件拖到这里开始对比"), emptyPage_);
   emptyHint->setProperty("dim", true);
   emptyHint->setAlignment(Qt::AlignCenter);
   emptyHint->setWordWrap(true);
@@ -438,51 +411,67 @@ void StartPage::updateCountLabel() {
 }
 
 void StartPage::beginNewComparison() {
-  // A folder pick supersedes whatever was half-dropped.
+  // A pick supersedes whatever was half-dropped.
   clearPendingItem();
   clearStatusText();
 
-  // Start where the user last compared, if that folder still exists.
-  QString startDir = QDir::homePath();
-  for (const RecentEntry& entry : store_.entries()) {
-    if (pathExists(entry.left)) {
-      startDir = entry.left;
-      break;
+  // Start where the user last picked or compared, if that folder still exists.
+  QString startDir = lastPickDir_;
+  if (startDir.isEmpty() || !pathExists(startDir)) {
+    startDir = QDir::homePath();
+    for (const RecentEntry& entry : store_.entries()) {
+      if (pathExists(entry.left)) {
+        startDir = entry.left;
+        break;
+      }
     }
   }
 
-  const QString left =
-      QFileDialog::getExistingDirectory(this, QStringLiteral("选择左侧文件夹"), startDir);
-  if (left.isEmpty()) return;  // cancelled at the first step
-  const QString right =
-      QFileDialog::getExistingDirectory(this, QStringLiteral("选择右侧文件夹"), left);
-  if (right.isEmpty()) return;  // cancelled at the second step
+  // One picker for both kinds: the left side decides whether this becomes a
+  // folder comparison or a file comparison, and the right picker is then
+  // restricted to that kind.
+  PathPickerDialog leftPicker(
+      QStringLiteral("选择左侧：文件夹或文件"),
+      QStringLiteral("选择左侧的文件夹或文件；右侧只能选择同一类型。"), startDir,
+      PathKind::Any, this);
+  if (leftPicker.exec() != QDialog::Accepted) return;
 
-  emit newComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
-}
+  const QString left = leftPicker.selectedPath();
+  const QFileInfo leftInfo(left);
+  if (!leftInfo.exists()) return;
+  const bool leftIsDirectory = leftInfo.isDir();
+  lastPickDir_ = leftIsDirectory ? leftInfo.absoluteFilePath() : leftInfo.absolutePath();
 
-void StartPage::beginFileComparison() {
-  clearPendingItem();
-  clearStatusText();
+  const QString leftName = segmentName(left);
+  const QString title = leftIsDirectory ? QStringLiteral("选择右侧文件夹")
+                                        : QStringLiteral("选择右侧文件");
+  const QString hint = leftIsDirectory
+                           ? QStringLiteral("左侧是文件夹「%1」，右侧也只能选择文件夹。")
+                                 .arg(leftName)
+                           : QStringLiteral("左侧是文件「%1」，右侧也只能选择文件。")
+                                 .arg(leftName);
+  // Open the right picker in the left item's parent folder, so sibling folders
+  // are visible and one click away; the folder step then preselects the left
+  // folder as the anchor.
+  PathPickerDialog rightPicker(title, hint, leftInfo.absolutePath(),
+                               leftIsDirectory ? PathKind::Directory : PathKind::File, this);
+  if (leftIsDirectory) rightPicker.selectPath(left);
+  if (rightPicker.exec() != QDialog::Accepted) return;
 
-  QString start_dir = QDir::homePath();
-  for (const RecentEntry& entry : store_.entries()) {
-    if (pathExists(entry.left)) {
-      start_dir = entry.left;
-      break;
-    }
+  const QString right = rightPicker.selectedPath();
+  const QFileInfo rightInfo(right);
+  // The picker already filters by kind; this is the last line of defence
+  // against a path that changed type between the pick and the confirmation.
+  if (!rightInfo.exists() || rightInfo.isDir() != leftIsDirectory) return;
+  lastPickDir_ = leftIsDirectory ? rightInfo.absoluteFilePath() : rightInfo.absolutePath();
+
+  if (leftIsDirectory) {
+    emit newComparisonRequested(QDir::toNativeSeparators(left),
+                                QDir::toNativeSeparators(right));
+  } else {
+    emit fileComparisonRequested(QDir::toNativeSeparators(left),
+                                 QDir::toNativeSeparators(right));
   }
-
-  const QString filter = QStringLiteral(
-      "可对比的文件 (*.csv *.tsv *.txt *.xlsx *.xls *.xlsm *.log *.json *.xml *.md);;所有文件 (*)");
-  const QString left =
-      QFileDialog::getOpenFileName(this, QStringLiteral("选择左侧文件"), start_dir, filter);
-  if (left.isEmpty()) return;  // cancelled at the first step
-  const QString right = QFileDialog::getOpenFileName(this, QStringLiteral("选择右侧文件"),
-                                                     QFileInfo(left).absolutePath(), filter);
-  if (right.isEmpty()) return;  // cancelled at the second step
-
-  emit fileComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
 }
 
 void StartPage::openItem(int row) {

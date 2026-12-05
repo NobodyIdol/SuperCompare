@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] — 2026-12-05
+
+One 新建对比 button, one picker, and the left side decides the type.
+
+![Explorer-style path picker](docs/images/v0.13-picker.png)
+
+### Changed
+
+- **新建对比 now decides the comparison type from the first pick.** The separate
+  **对比文件** button is gone. The picker lists folders and files together: pick
+  a folder on the left and the right picker lists folders only; pick a file and
+  it lists files only. Two folders still open the folder comparison, two files
+  still open the detail window.
+- The right folder picker opens in the left folder's parent with the left folder
+  selected, so comparing sibling versions (`v1` / `v2`) is a single click.
+- **关于** is no longer on the start page. The dialog stays under
+  **帮助 › 关于** in the comparison window, so the license and third-party
+  notices are still one click away.
+
+### Added
+
+- **An Explorer-style path picker** for 新建对比: back/forward history and a
+  breadcrumb address bar that accepts a typed path, name search, a navigation
+  pane with 快速访问 and 此电脑 (with real drive labels), a sortable details list
+  (名称 / 修改日期 / 类型 / 大小), 新建文件夹, and a status bar that shows the item
+  count and the current pick. A native Qt dialog cannot offer folders and files
+  in one step on Windows, because the native open dialog is either files-only or
+  folders-only.
+
 ## [0.12.0] — 2026-11-29
 
 One toolbar row instead of two.

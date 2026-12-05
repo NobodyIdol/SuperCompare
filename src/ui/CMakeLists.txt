@@ -26,6 +26,8 @@ qt_add_executable(supercompare-ui
   src/SessionStore.h
   src/StartPage.cpp
   src/StartPage.h
+  src/PathPickerDialog.cpp
+  src/PathPickerDialog.h
   src/AboutDialog.cpp
   src/AboutDialog.h
   src/ShortcutsDialog.cpp

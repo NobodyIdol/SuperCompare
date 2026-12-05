@@ -35,22 +35,22 @@ class StartPage final : public QWidget {
  public:
   explicit StartPage(SessionStore& store, QWidget* parent = nullptr);
 
-  /// Opens the two folder dialogs (left, then right) and requests the pair.
-  /// Cancelling either dialog aborts silently.
+  /// Opens the unified picker: the first step accepts a folder or a file, and
+  /// the second step only accepts the same kind as the left side. Cancelling
+  /// either step aborts silently.
   void beginNewComparison();
-
-  /// Asks for two files and opens a direct content comparison.
-  void beginFileComparison();
 
   /// Rebuilds the list from the store. Needed after the store changed outside
   /// this widget and when relative timestamps must be refreshed.
   void reload();
 
  signals:
+  /// A folder pair was picked: open a folder comparison.
   void newComparisonRequested(const QString& left, const QString& right);
   /// Two folders were dropped: open a folder comparison.
   void comparisonRequested(const QString& left, const QString& right);
-  /// Two files were dropped: open a detail window comparing their contents.
+  /// Two files were picked or dropped: open a detail window comparing their
+  /// contents.
   void fileComparisonRequested(const QString& left, const QString& right);
   void openRequested(const RecentEntry& entry);
   void closed();
@@ -118,6 +118,9 @@ class StartPage final : public QWidget {
   void clearStatusText();
 
   SessionStore& store_;
+  /// Last folder the user picked into, so the next 新建对比 opens there even
+  /// for file pairs (which SessionStore does not record).
+  QString lastPickDir_;
   QListWidget* list_ = nullptr;
   QStackedWidget* stack_ = nullptr;
   QWidget* emptyPage_ = nullptr;
