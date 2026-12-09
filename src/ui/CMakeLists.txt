@@ -14,6 +14,8 @@ qt_add_executable(supercompare-ui
   src/AppController.h
   src/MainWindow.cpp
   src/MainWindow.h
+  src/HistoryPanel.cpp
+  src/HistoryPanel.h
   src/FolderCompareModel.cpp
   src/FolderCompareModel.h
   src/DetailWindow.cpp

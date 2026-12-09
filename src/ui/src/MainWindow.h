@@ -15,6 +15,7 @@
 
 #include "supercompare/fs/sync.hpp"
 #include "supercompare/fs/types.hpp"
+#include "SessionStore.h"
 
 class QAction;
 class QCheckBox;
@@ -31,6 +32,10 @@ class QTreeView;
 class QWidget;
 
 class FolderCompareModel;
+
+namespace sc::ui {
+class HistoryPanel;
+}
 
 /// Main window: two side-by-side tree views backed by one shared model.
 ///
@@ -57,6 +62,10 @@ class MainWindow final : public QMainWindow {
   /// Must be called before startComparison() so they apply to the first scan.
   void setSession(const QString& mode, const QStringList& excludes);
 
+  /// Replaces the comparisons shown in the 历史对比 side panel. AppController
+  /// pushes the SessionStore entries here, before show and after each session.
+  void setRecentComparisons(const QVector<sc::ui::RecentEntry>& entries);
+
   void openDetailForPath(const QString& relativePath);
 
  signals:
@@ -67,10 +76,10 @@ class MainWindow final : public QMainWindow {
 
   /// `文件 > 新建对比` (Ctrl+N): the controller runs the new-comparison flow.
   void newComparisonRequested();
-  /// `文件 > 对比文件…`: two files were chosen for a direct content comparison.
-  void fileComparisonRequested(const QString& left, const QString& right);
   /// `文件 > 开始页面`: the controller re-shows the start page.
   void showStartPageRequested();
+  /// A 历史对比 row was clicked: the controller opens it in another window.
+  void historyComparisonRequested(const sc::ui::RecentEntry& entry);
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -101,6 +110,9 @@ class MainWindow final : public QMainWindow {
   void applyDifferenceFilter(bool enabled);
   void updateCountsText();
 
+  /// Shows or hides the 历史对比 pane on the right of the comparison.
+  void setHistoryPanelVisible(bool visible);
+
   /// Navigation and help that the shortcut system needs.
   void selectNextDifference();
   void toggleMarkInSelection();
@@ -108,8 +120,6 @@ class MainWindow final : public QMainWindow {
   void clearStatusText();
   void showShortcuts();
   void showAbout();
-  /// Asks for two files and asks the controller to compare them.
-  void chooseFilesForComparison();
 
   /// Opens the non-modal text detail window for one row of either tree.
   void openDetailWindow(const QModelIndex& index);
@@ -159,6 +169,12 @@ class MainWindow final : public QMainWindow {
   QTreeView* leftView_ = nullptr;
   QTreeView* rightView_ = nullptr;
   QSplitter* splitter_ = nullptr;
+  /// Holds the comparison splitter and the optional history pane, so the pane
+  /// can appear on the right without restructuring the central widget.
+  QSplitter* bodySplitter_ = nullptr;
+  sc::ui::HistoryPanel* historyPanel_ = nullptr;
+  QAction* historyAction_ = nullptr;
+  int historyPanelWidth_ = 320;
   FolderCompareModel* model_ = nullptr;
   QLabel* countsLabel_ = nullptr;
   QLabel* statsLabel_ = nullptr;

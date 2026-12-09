@@ -58,7 +58,7 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   // The controller tracks open comparisons by destruction, so a closed window
   // must be destroyed instead of merely hidden.
   window->setAttribute(Qt::WA_DeleteOnClose, true);
-  window->setWindowTitle(QStringLiteral("SuperCompare 0.13"));
+  window->setWindowTitle(QStringLiteral("SuperCompare 0.14"));
   window->resize(1280, 800);
   windows_.append(window);
 
@@ -66,9 +66,15 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   connect(window, &MainWindow::newComparisonRequested, this,
           &AppController::handleNewComparisonRequested);
   connect(window, &MainWindow::showStartPageRequested, this, &AppController::showStartPage);
-  connect(window, &MainWindow::fileComparisonRequested, this,
-          &AppController::handleFileComparisonRequested);
+  connect(window, &MainWindow::historyComparisonRequested, this,
+          [this](const RecentEntry& entry) {
+            openComparison(entry.left, entry.right, entry.mode, entry.excludes);
+          });
   connect(window, &QObject::destroyed, this, [this, window]() { handleWindowDestroyed(window); });
+
+  // The 历史对比 pane reads the same store as the start page. Seed it before
+  // the window is shown and keep it current from handleSessionStarted().
+  window->setRecentComparisons(store_.entries());
 
   // Restore the remembered mode/rules before the first scan; a new comparison
   // keeps the window defaults.
@@ -136,7 +142,9 @@ void AppController::handleSessionStarted(const QString& left, const QString& rig
   entry.excludes = excludes;
   entry.lastUsedMs = QDateTime::currentMSecsSinceEpoch();
   store_.record(entry);
-  // The start page stays visible while comparisons open; keep it current.
+  // The start page stays visible while comparisons open; keep it current. Open
+  // comparison windows share the same history, so refresh their panels too.
+  for (MainWindow* window : windows_) window->setRecentComparisons(store_.entries());
   if (startPage_ != nullptr && startPage_->isVisible()) startPage_->reload();
 }
 

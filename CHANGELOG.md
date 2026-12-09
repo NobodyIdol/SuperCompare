@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] — 2026-12-05
+
+Recent comparisons, one shortcut away.
+
+![History panel on the right](docs/images/v0.14-history.png)
+
+### Changed
+
+- **文件 › 对比文件…** is gone. File pairs still come from the start page's
+  新建对比, which has chosen the comparison type since 0.13.
+- **文件 › 历史对比 (Ctrl+H)** toggles a right-side panel with the recent
+  comparisons, grouped by 今天 / 昨天 / 本周 / 更早. One click opens that
+  comparison in another window with its saved mode and ignore rules.
+- The panel follows the same SessionStore as the start page, so a comparison
+  appears as soon as its scan succeeds; entries whose paths disappeared are
+  dimmed and cannot be opened.
+
+### Added
+
+- The history panel has its own close button, a `共 N 条` count, and the menu
+  action stays checked while it is open.
+
 ## [0.13.0] — 2026-12-05
 
 One 新建对比 button, one picker, and the left side decides the type.

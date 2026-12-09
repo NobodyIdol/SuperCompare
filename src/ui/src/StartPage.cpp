@@ -253,7 +253,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.13 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.14 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();

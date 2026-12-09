@@ -53,6 +53,7 @@
 #include "AboutDialog.h"
 #include "DetailWindow.h"
 #include "FolderCompareModel.h"
+#include "HistoryPanel.h"
 #include "ShortcutsDialog.h"
 
 namespace {
@@ -615,8 +616,26 @@ void MainWindow::buildUi() {
   splitter_->setStretchFactor(1, 1);
   splitter_->setSizes(QList<int>{640, 640});
 
+  // The history pane lives in a second splitter so it can slide in and out
+  // without the two comparison trees knowing about it.
+  historyPanel_ = new sc::ui::HistoryPanel(central);
+  historyPanel_->hide();
+
+  bodySplitter_ = new QSplitter(Qt::Horizontal, central);
+  bodySplitter_->setObjectName(QStringLiteral("bodySplitter"));
+  bodySplitter_->setHandleWidth(5);
+  bodySplitter_->setChildrenCollapsible(false);
+  bodySplitter_->addWidget(splitter_);
+  bodySplitter_->addWidget(historyPanel_);
+  bodySplitter_->setStretchFactor(0, 1);
+  bodySplitter_->setStretchFactor(1, 0);
+  bodySplitter_->setStyleSheet(
+      QStringLiteral("QSplitter#bodySplitter::handle { background: transparent; }"
+                     "QSplitter#bodySplitter::handle:horizontal { width: 5px; margin: 0; "
+                     "border: none; }"));
+
   outer->addWidget(toolbar_, 0);
-  outer->addWidget(splitter_, 1);
+  outer->addWidget(bodySplitter_, 1);
   setCentralWidget(central);
 
   QStatusBar* bar = statusBar();
@@ -674,11 +693,14 @@ void MainWindow::buildMenu() {
   startAction->setToolTip(QStringLiteral("显示开始页面"));
   connect(startAction, &QAction::triggered, this, &MainWindow::showStartPageRequested);
 
-  // Comparing two individual files does not need folders around them.
-  auto* compareFilesAction = fileMenu->addAction(QStringLiteral("对比文件…"));
-  compareFilesAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::CompareFiles));
-  compareFilesAction->setToolTip(QStringLiteral("选择两个文件直接比较内容 (Ctrl+Shift+N)"));
-  connect(compareFilesAction, &QAction::triggered, this, &MainWindow::chooseFilesForComparison);
+  historyAction_ = fileMenu->addAction(QStringLiteral("历史对比"));
+  historyAction_->setObjectName(QStringLiteral("actionHistory"));
+  historyAction_->setCheckable(true);
+  historyAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::History));
+  historyAction_->setToolTip(
+      QStringLiteral("在右侧显示最近对比 (%1)")
+          .arg(sc::shortcuts::keysText(sc::shortcuts::Id::History)));
+  connect(historyAction_, &QAction::toggled, this, &MainWindow::setHistoryPanelVisible);
 
   QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助"));
 
@@ -706,9 +728,46 @@ void MainWindow::setSession(const QString& mode, const QStringList& excludes) {
   ignoreEdit_->setText(excludes.join(QStringLiteral("; ")));
 }
 
+void MainWindow::setRecentComparisons(const QVector<sc::ui::RecentEntry>& entries) {
+  if (historyPanel_ != nullptr) historyPanel_->setEntries(entries);
+}
+
+void MainWindow::setHistoryPanelVisible(bool visible) {
+  if (historyPanel_ == nullptr || bodySplitter_ == nullptr) return;
+
+  // The menu action and the panel's close button both funnel through here; the
+  // guard keeps the action's check state and the panel's visibility in sync
+  // without recursing. isHidden() rather than isVisible() so a toggle before
+  // the window is shown still records the requested state.
+  if (visible == !historyPanel_->isHidden()) {
+    if (historyAction_ != nullptr) historyAction_->setChecked(visible);
+    return;
+  }
+
+  if (visible) {
+    // HistoryPanel::showEvent() rebuilds the rows, so the day headings and
+    // clocks are current even after the panel was closed for a long time.
+    historyPanel_->show();
+    const int total = bodySplitter_->width();
+    const int maximum = std::max(260, total - 480);
+    const int width = std::clamp(historyPanelWidth_, 260, maximum);
+    bodySplitter_->setSizes({std::max(0, total - width), width});
+  } else {
+    const QList<int> sizes = bodySplitter_->sizes();
+    if (sizes.size() == 2 && sizes.at(1) >= 260) historyPanelWidth_ = sizes.at(1);
+    historyPanel_->hide();
+  }
+  if (historyAction_ != nullptr) historyAction_->setChecked(visible);
+}
+
 void MainWindow::connectSignals() {
   createShortcutActions();
   createMarkActions();
+
+  connect(historyPanel_, &sc::ui::HistoryPanel::entryActivated, this,
+          &MainWindow::historyComparisonRequested);
+  connect(historyPanel_, &sc::ui::HistoryPanel::closeRequested, this,
+          [this]() { setHistoryPanelVisible(false); });
 
   connect(compareButton_, &QPushButton::clicked, this, &MainWindow::startCompare);
   connect(refreshButton_, &QPushButton::clicked, this, &MainWindow::startCompare);
@@ -1125,19 +1184,6 @@ void MainWindow::clearStatusText() {
   // or a sync; those have their own cancel button and their own progress text.
   if (scanning_ || syncing_) return;
   statusBar()->clearMessage();
-}
-
-void MainWindow::chooseFilesForComparison() {
-  const QString filter = QStringLiteral(
-      "可对比的文件 (*.csv *.tsv *.txt *.xlsx *.xls *.xlsm *.log *.json *.xml *.md);;所有文件 (*)");
-  const QString left = QFileDialog::getOpenFileName(
-      this, QStringLiteral("选择左侧文件"), leftPathEdit_ != nullptr ? leftPathEdit_->text() : QString(),
-      filter);
-  if (left.isEmpty()) return;
-  const QString right = QFileDialog::getOpenFileName(
-      this, QStringLiteral("选择右侧文件"), QFileInfo(left).absolutePath(), filter);
-  if (right.isEmpty()) return;
-  emit fileComparisonRequested(QDir::toNativeSeparators(left), QDir::toNativeSeparators(right));
 }
 
 void MainWindow::showShortcuts() {
