@@ -199,8 +199,8 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.14")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.14").arg(displayName_));
+                     ? QStringLiteral("SuperCompare 0.14.1")
+                     : QStringLiteral("%1 \u2014 SuperCompare 0.14.1").arg(displayName_));
   resize(1120, 720);
   setMinimumSize(680, 420);
 
@@ -301,7 +301,7 @@ void DetailWindow::buildUi() {
 
   syncScrollCheck_ = new QCheckBox(QStringLiteral("滚动联动"), header);
   syncScrollCheck_->setChecked(true);
-  syncScrollCheck_->setToolTip(QStringLiteral("左右视图垂直滚动联动"));
+  syncScrollCheck_->setToolTip(QStringLiteral("左右视图的上下与左右滚动联动"));
   controls->addWidget(syncScrollCheck_);
 
   auto* settingsButton = new QPushButton(QStringLiteral("对比设置"), header);
@@ -445,19 +445,29 @@ void DetailWindow::connectSignals() {
             applyTableDiff(keyColumnCombo_->itemData(index).toInt());
           });
 
-  syncVerticalScroll(leftView_, rightView_);
-  syncVerticalScroll(rightView_, leftView_);
-  syncVerticalScroll(leftTableView_, rightTableView_);
-  syncVerticalScroll(rightTableView_, leftTableView_);
+  syncScrollAreas(leftView_, rightView_);
+  syncScrollAreas(rightView_, leftView_);
+  syncScrollAreas(leftTableView_, rightTableView_);
+  syncScrollAreas(rightTableView_, leftTableView_);
 }
 
-void DetailWindow::syncVerticalScroll(const QAbstractScrollArea* from, QAbstractScrollArea* to) {
-  connect(from->verticalScrollBar(), &QScrollBar::valueChanged, this, [this, to](int value) {
-    if (syncingScroll_ || syncScrollCheck_ == nullptr || !syncScrollCheck_->isChecked()) return;
-    syncingScroll_ = true;
-    to->verticalScrollBar()->setValue(value);
-    syncingScroll_ = false;
-  });
+void DetailWindow::syncScrollAreas(const QAbstractScrollArea* from, QAbstractScrollArea* to) {
+  // Both axes follow: a long line or a wide table needs the horizontal bar to
+  // move together as well, otherwise the two sides show different columns of
+  // the same row. Each area clamps the value to its own range, so a side that
+  // is narrower simply stays at its last position.
+  const auto mirror = [this, to](QScrollBar* source, QScrollBar* target) {
+    connect(source, &QScrollBar::valueChanged, this, [this, target](int value) {
+      if (syncingScroll_ || syncScrollCheck_ == nullptr || !syncScrollCheck_->isChecked()) {
+        return;
+      }
+      syncingScroll_ = true;
+      target->setValue(value);
+      syncingScroll_ = false;
+    });
+  };
+  mirror(from->verticalScrollBar(), to->verticalScrollBar());
+  mirror(from->horizontalScrollBar(), to->horizontalScrollBar());
 }
 
 void DetailWindow::startLoading() {

@@ -91,7 +91,7 @@ class DetailWindow final : public QWidget {
   int indexOfDifferenceRow(int row) const;
   void handleCurrentRowChanged(DiffTextView* source, int row);
   void handleTableCurrentRowChanged(TableView* source, int row);
-  void syncVerticalScroll(const QAbstractScrollArea* from, QAbstractScrollArea* to);
+  void syncScrollAreas(const QAbstractScrollArea* from, QAbstractScrollArea* to);
 
   QString leftPath_;
   QString rightPath_;

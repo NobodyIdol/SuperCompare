@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] — 2026-12-09
+
+### Fixed
+
+- **滚动联动 only linked vertical scrolling.** With 滚动联动 checked, dragging
+  one side's horizontal bar left the other side where it was, so a long line or
+  a wide table showed different columns of the same row. Both scroll bars now
+  mirror in both directions for the text view and the table view, and unchecking
+  the switch stops both axes again. The checkbox tooltip says so too.
+
 ## [0.14.0] — 2026-12-05
 
 Recent comparisons, one shortcut away.
