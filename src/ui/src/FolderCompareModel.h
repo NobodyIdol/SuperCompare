@@ -62,6 +62,10 @@ class FolderCompareModel final : public QAbstractItemModel {
   void setShowOnlyDifferences(bool enabled);
   bool showOnlyDifferences() const noexcept { return onlyDifferences_; }
 
+  /// Re-reads the status colours from the current theme. Called after a theme
+  /// switch, because the colours are cached rather than looked up per paint.
+  void refreshThemeColors();
+
   bool hasResult() const noexcept { return result_ != nullptr; }
   const sc::fs::ScanResult* result() const noexcept { return result_.get(); }
 

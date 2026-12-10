@@ -74,7 +74,7 @@ constexpr int kSegmentPadding = 7;
 constexpr int kChevronWidth = 14;
 constexpr int kSegmentTop = 3;
 
-QColor tokenColor(const char* token) { return QColor::fromString(QLatin1String(token)); }
+QColor tokenColor(const QString& token) { return QColor::fromString(token); }
 
 /// `CSV 文件`, `文件`, or `文件夹` for the type column.
 QString typeLabel(const QFileInfo& info) {
@@ -866,7 +866,7 @@ void PathPickerDialog::buildUi(const QString& hint) {
   separator->setObjectName(QStringLiteral("pathPickerSeparator"));
   separator->setFixedHeight(1);
   separator->setStyleSheet(
-      QStringLiteral("background: %1; border: none;").arg(QLatin1String(tokens::kBorder)));
+      QStringLiteral("background: %1; border: none;").arg(tokens::kBorder));
   outer->addWidget(separator);
 
   splitter_ = new QSplitter(Qt::Horizontal, this);
@@ -882,7 +882,7 @@ void PathPickerDialog::buildUi(const QString& hint) {
       QStringLiteral("QSplitter#pathPickerSplitter::handle { background: transparent; }"
                      "QSplitter#pathPickerSplitter::handle:horizontal { width: 5px; margin: 0; "
                      "border: none; border-left: 1px solid %1; }")
-          .arg(QLatin1String(tokens::kBorder)));
+          .arg(tokens::kBorder));
   outer->addWidget(splitter_, 1);
 
   outer->addWidget(buildStatusBar());
@@ -1028,8 +1028,8 @@ QWidget* PathPickerDialog::buildNavigationPane() {
           "padding-left: 4px; }"
           "QTreeView#pathPickerNav::item:hover { background: %2; }"
           "QTreeView#pathPickerNav::item:selected { background: %3; color: #FFFFFF; }")
-          .arg(QLatin1String(tokens::kBackground), QLatin1String(tokens::kSurfaceHover),
-               QLatin1String(tokens::kSelection)));
+          .arg(tokens::kBackground, tokens::kSurfaceHover,
+               tokens::kSelection));
 
   populateNavigationPane();
 
@@ -1162,7 +1162,7 @@ QWidget* PathPickerDialog::buildStatusBar() {
   status->setAttribute(Qt::WA_StyledBackground, true);
   status->setStyleSheet(
       QStringLiteral("QWidget#pathPickerStatus { background: %1; border-top: 1px solid %2; }")
-          .arg(QLatin1String(tokens::kSurface), QLatin1String(tokens::kBorder)));
+          .arg(tokens::kSurface, tokens::kBorder));
 
   auto* layout = new QHBoxLayout(status);
   layout->setContentsMargins(12, 8, 12, 8);
@@ -1411,7 +1411,7 @@ void PathPickerDialog::updateStatus() {
   infoLabel_->setStyleSheet(
       errorText_.isEmpty()
           ? QString()
-          : QStringLiteral("color: %1;").arg(QLatin1String(tokens::kStatusDifferent)));
+          : QStringLiteral("color: %1;").arg(tokens::kStatusDifferent));
   infoLabel_->setFullText(info);
   okButton_->setEnabled(!confirmedPath_.isEmpty());
 }

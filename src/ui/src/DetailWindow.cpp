@@ -21,6 +21,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStringList>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -180,8 +181,8 @@ class ElidedLabel final : public QLabel {
     Q_UNUSED(event);
     QPainter painter(this);
     painter.setFont(font());
-    painter.setPen(QColor::fromString(QLatin1String(
-        dim_ ? sc::ui::tokens::kTextDim : sc::ui::tokens::kText)));
+    painter.setPen(QColor::fromString(dim_ ? sc::ui::tokens::kTextDim
+                                           : sc::ui::tokens::kText));
     const QRect area = contentsRect();
     const QString shown = fontMetrics().elidedText(fullText_, Qt::ElideMiddle, area.width());
     painter.drawText(area, static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter), shown);
@@ -199,8 +200,8 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.15")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.15").arg(displayName_));
+                     ? QStringLiteral("SuperCompare 0.16")
+                     : QStringLiteral("%1 \u2014 SuperCompare 0.16").arg(displayName_));
   resize(1120, 720);
   setMinimumSize(680, 420);
 
@@ -226,12 +227,10 @@ void DetailWindow::buildUi() {
   root->setSpacing(0);
 
   // --- header: paths and navigation ---------------------------------------
+  // Colours come from the style sheet (QWidget#detailHeader and friends), so a
+  // theme switch restyles the tab without rebuilding it.
   auto* header = new QWidget(this);
   header->setObjectName(QStringLiteral("detailHeader"));
-  header->setStyleSheet(
-      QStringLiteral("QWidget#detailHeader { background: %1; border-bottom: 1px solid %2; }")
-          .arg(QLatin1String(sc::ui::tokens::kSurface),
-               QLatin1String(sc::ui::tokens::kBorder)));
   auto* headerLayout = new QVBoxLayout(header);
   headerLayout->setContentsMargins(12, 8, 12, 8);
   headerLayout->setSpacing(6);
@@ -246,10 +245,9 @@ void DetailWindow::buildUi() {
   paths->addWidget(leftLabel, 1);
 
   auto* divider = new QLabel(QStringLiteral("\u21C4"), header);  // "⇄"
+  divider->setObjectName(QStringLiteral("detailDivider"));
   divider->setAlignment(Qt::AlignCenter);
   divider->setFixedWidth(26);
-  divider->setStyleSheet(
-      QStringLiteral("color: %1;").arg(QLatin1String(sc::ui::tokens::kTextDisabled)));
   divider->setToolTip(QStringLiteral("左 / 右"));
   paths->addWidget(divider);
 
@@ -345,6 +343,7 @@ void DetailWindow::buildUi() {
   auto* statusLayout = new QVBoxLayout(statusPage_);
   statusLayout->setContentsMargins(32, 32, 32, 32);
   statusLabel_ = new QLabel(statusPage_);
+  statusLabel_->setObjectName(QStringLiteral("detailStatus"));
   statusLabel_->setAlignment(Qt::AlignCenter);
   statusLabel_->setWordWrap(true);
   statusLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -359,11 +358,6 @@ void DetailWindow::buildUi() {
   bannerLabel_ = new QLabel(contentPage_);
   bannerLabel_->setObjectName(QStringLiteral("detailBanner"));
   bannerLabel_->setWordWrap(false);
-  bannerLabel_->setStyleSheet(
-      QStringLiteral("QLabel#detailBanner { background: rgba(210, 153, 34, 0.12); color: %1; "
-                     "padding: 3px 10px; border-bottom: 1px solid %2; }")
-          .arg(QLatin1String(sc::ui::tokens::kStatusNewer),
-               QLatin1String(sc::ui::tokens::kBorder)));
   bannerLabel_->setVisible(false);
   contentLayout->addWidget(bannerLabel_, 0);
 
@@ -627,10 +621,14 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
 
 void DetailWindow::showStatusMessage(const QString& text, bool error) {
   statusLabel_->setText(text);
-  statusLabel_->setStyleSheet(
-      QStringLiteral("color: %1;")
-          .arg(QLatin1String(error ? sc::ui::tokens::kStatusDifferent
-                                   : sc::ui::tokens::kTextDim)));
+  // The colour comes from the style sheet (QLabel#detailStatus[error="true"]),
+  // so a theme switch recolours the message without this method having to run.
+  const QString errorValue = error ? QStringLiteral("true") : QStringLiteral("false");
+  if (statusLabel_->property("error").toString() != errorValue) {
+    statusLabel_->setProperty("error", errorValue);
+    statusLabel_->style()->unpolish(statusLabel_);
+    statusLabel_->style()->polish(statusLabel_);
+  }
   stack_->setCurrentWidget(statusPage_);
   updateNavigationButtons();
 }

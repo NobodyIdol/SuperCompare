@@ -1,60 +1,108 @@
 #pragma once
 
 #include <QColor>
+#include <QObject>
 #include <QString>
 
 class QApplication;
 
 namespace sc::ui {
 
-/// Design tokens for the SuperCompare dark theme.
+/// The colour schemes the application ships with.
+enum class ThemeMode {
+  Dark,   ///< The original dark theme.
+  Light,  ///< Day mode: warm pale-yellow surfaces with a golden accent.
+};
+
+/// Notifier for widgets that cache token colours in their own style sheets,
+/// icons or item-model colours. Anything that paints with the tokens directly
+/// follows a theme change without help; this signal is only for the caches.
+class ThemeNotifier final : public QObject {
+  Q_OBJECT
+
+ public:
+  static ThemeNotifier& instance();
+
+ signals:
+  void themeChanged();
+
+ private:
+  ThemeNotifier() = default;
+};
+
+/// Design tokens of the current theme.
 ///
-/// Defined once here (as `constexpr` C++ strings) so the stylesheet, the
-/// palette and the item model all agree on the same colours.
+/// They are runtime values rewritten by applyTheme() rather than compile-time
+/// constants, so a theme switch only has to re-polish the widgets that cached
+/// them. Painting code reads these directly and therefore follows the switch.
 namespace tokens {
 
 // Surfaces.
-inline constexpr char kBackground[] = "#1E1F22";
-inline constexpr char kSurface[] = "#2B2D30";
-inline constexpr char kSurfaceHover[] = "#32353A";
-inline constexpr char kSurfaceSunken[] = "#26282B";
-inline constexpr char kBorder[] = "#3C3F41";
-inline constexpr char kBorderStrong[] = "#4A4D52";
+inline QString kBackground;
+inline QString kSurface;
+inline QString kSurfaceHover;
+inline QString kSurfaceSunken;
+inline QString kBorder;
+inline QString kBorderStrong;
 
 // Text.
-inline constexpr char kText[] = "#DFE1E5";
-inline constexpr char kTextDim[] = "#9DA0A7";
-inline constexpr char kTextDisabled[] = "#6B6E76";
+inline QString kText;
+inline QString kTextDim;
+inline QString kTextDisabled;
 
 // Accent.
-inline constexpr char kAccent[] = "#4C8DFF";
-inline constexpr char kAccentHover[] = "#639BFF";
-inline constexpr char kAccentPressed[] = "#3A7AE0";
-inline constexpr char kSelection[] = "#2D3E5C";
+inline QString kAccent;
+inline QString kAccentHover;
+inline QString kAccentPressed;
+inline QString kSelection;
+/// Text drawn on top of kAccent / kSelection; white in the dark theme, a dark
+/// brown in day mode where the yellow is too bright for white text.
+inline QString kOnAccent;
+inline QString kOnSelection;
 
 // Entry status colours (foreground).
-inline constexpr char kStatusDifferent[] = "#F14C4C";
-inline constexpr char kStatusNewer[] = "#D29922";
-inline constexpr char kStatusOlder[] = "#D29922";
-inline constexpr char kStatusLeftOnly[] = "#4C8DFF";
-inline constexpr char kStatusRightOnly[] = "#B180D7";
-inline constexpr char kStatusError[] = "#8B949E";
+inline QString kStatusDifferent;
+inline QString kStatusNewer;
+inline QString kStatusOlder;
+inline QString kStatusLeftOnly;
+inline QString kStatusRightOnly;
+inline QString kStatusError;
 
-// Metrics.
+// Metrics (theme independent).
 inline constexpr int kRadius = 6;
 inline constexpr int kUiFontPx = 13;
 inline constexpr int kMonoFontPx = 12;
 
 }  // namespace tokens
 
-/// The complete application style sheet for the dark theme.
+/// The complete application style sheet for the current tokens.
 QString styleSheet();
 
-/// Installs a Fusion-based dark palette and the 13px UI font on `app`.
-///
-/// Fusion is forced so that style-sheet styling and the palette agree on every
-/// widget; the native Windows style paints several controls with its own
-/// hard-coded light colours regardless of the palette.
-void applyDarkPalette(QApplication& app);
+/// Applies `mode` to `app`: the Fusion style, palette, font and style sheet,
+/// then publishes the colours through the tokens and notifies the caches.
+void applyTheme(QApplication& app, ThemeMode mode);
+
+/// The theme last applied through applyTheme().
+ThemeMode currentThemeMode();
+
+/// The colour scheme the operating system reports, or Dark when it does not
+/// report one.
+ThemeMode systemThemeMode();
+
+/// Persisted preference: an explicit theme plus a "follow the OS" flag.
+struct ThemePreference {
+  ThemeMode mode = ThemeMode::Dark;
+  bool followSystem = false;
+};
+
+/// The preference stored in QSettings (dark theme when nothing is stored).
+ThemePreference themePreference();
+
+/// Stores `preference` in QSettings. Does not apply it.
+void setThemePreference(const ThemePreference& preference);
+
+/// Applies themePreference(): the OS scheme when following it, the stored
+/// explicit theme otherwise.
+void applySavedTheme(QApplication& app);
 
 }  // namespace sc::ui

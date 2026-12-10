@@ -36,8 +36,8 @@ bool caseInsensitiveLess(std::string_view a, std::string_view b) {
   return a < b;
 }
 
-QColor withAlpha(const char* hex, float alpha) {
-  QColor color = QColor::fromString(QLatin1String(hex));
+QColor withAlpha(const QString& hex, float alpha) {
+  QColor color = QColor::fromString(hex);
   color.setAlphaF(alpha);
   return color;
 }
@@ -45,6 +45,16 @@ QColor withAlpha(const char* hex, float alpha) {
 }  // namespace
 
 FolderCompareModel::FolderCompareModel(QObject* parent) : QAbstractItemModel(parent) {
+  refreshThemeColors();
+
+  monoFont_ = QFont();
+  monoFont_.setFamilies(QStringList{QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
+                                    QStringLiteral("Courier New")});
+  monoFont_.setStyleHint(QFont::Monospace);
+  monoFont_.setPixelSize(sc::ui::tokens::kMonoFontPx);
+}
+
+void FolderCompareModel::refreshThemeColors() {
   constexpr auto same = static_cast<std::size_t>(sc::fs::EntryStatus::Same);
   constexpr auto different = static_cast<std::size_t>(sc::fs::EntryStatus::Different);
   constexpr auto newer = static_cast<std::size_t>(sc::fs::EntryStatus::Newer);
@@ -59,33 +69,27 @@ FolderCompareModel::FolderCompareModel(QObject* parent) : QAbstractItemModel(par
 
   // Foreground: an invalid colour means "use the palette default".
   statusFg_[same] = QColor();
-  statusFg_[different] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusDifferent));
-  statusFg_[newer] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusNewer));
-  statusFg_[older] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusOlder));
-  statusFg_[leftOnly] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusLeftOnly));
-  statusFg_[rightOnly] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusRightOnly));
+  statusFg_[different] = QColor::fromString(sc::ui::tokens::kStatusDifferent);
+  statusFg_[newer] = QColor::fromString(sc::ui::tokens::kStatusNewer);
+  statusFg_[older] = QColor::fromString(sc::ui::tokens::kStatusOlder);
+  statusFg_[leftOnly] = QColor::fromString(sc::ui::tokens::kStatusLeftOnly);
+  statusFg_[rightOnly] = QColor::fromString(sc::ui::tokens::kStatusRightOnly);
   statusFg_[filtered] = QColor();
-  statusFg_[error] = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusError));
+  statusFg_[error] = QColor::fromString(sc::ui::tokens::kStatusError);
 
   // Background tints; alpha keeps the surrounding tree background visible.
   statusBg_[same] = QColor();
-  statusBg_[different] = withAlpha("#F85149", 0.14F);
-  statusBg_[newer] = withAlpha("#D29922", 0.12F);
-  statusBg_[older] = withAlpha("#D29922", 0.12F);
-  statusBg_[leftOnly] = withAlpha("#4C8DFF", 0.10F);
-  statusBg_[rightOnly] = withAlpha("#B180D7", 0.10F);
+  statusBg_[different] = withAlpha(sc::ui::tokens::kStatusDifferent, 0.14F);
+  statusBg_[newer] = withAlpha(sc::ui::tokens::kStatusNewer, 0.12F);
+  statusBg_[older] = withAlpha(sc::ui::tokens::kStatusOlder, 0.12F);
+  statusBg_[leftOnly] = withAlpha(sc::ui::tokens::kStatusLeftOnly, 0.10F);
+  statusBg_[rightOnly] = withAlpha(sc::ui::tokens::kStatusRightOnly, 0.10F);
   statusBg_[filtered] = QColor();
   statusBg_[error] = QColor();
 
   // Sync column: copies use the accent colour, deletions the "different" red.
-  syncCopyFg_ = QColor::fromString(QLatin1String(sc::ui::tokens::kAccent));
-  syncDeleteFg_ = QColor::fromString(QLatin1String(sc::ui::tokens::kStatusDifferent));
-
-  monoFont_ = QFont();
-  monoFont_.setFamilies(QStringList{QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
-                                    QStringLiteral("Courier New")});
-  monoFont_.setStyleHint(QFont::Monospace);
-  monoFont_.setPixelSize(sc::ui::tokens::kMonoFontPx);
+  syncCopyFg_ = QColor::fromString(sc::ui::tokens::kAccent);
+  syncDeleteFg_ = QColor::fromString(sc::ui::tokens::kStatusDifferent);
 }
 
 FolderCompareModel::~FolderCompareModel() = default;

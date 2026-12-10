@@ -114,6 +114,15 @@ class MainWindow final : public QMainWindow {
   /// Shows or hides the 历史对比 pane on the right of the comparison.
   void setHistoryPanelVisible(bool visible);
 
+  // --- theme ---------------------------------------------------------------
+  /// 主题 › 主题切换: flips between the dark and the yellow day theme.
+  void toggleTheme();
+  /// 主题 › 跟随系统: follows the OS colour scheme while checked.
+  void setFollowSystemTheme(bool enabled);
+  void updateThemeActions();
+  /// Re-applies colours that widgets cached at construction time.
+  void handleThemeChanged();
+
   /// Navigation and help that the shortcut system needs.
   void selectNextDifference();
   void toggleMarkInSelection();
@@ -213,6 +222,8 @@ class MainWindow final : public QMainWindow {
   QAction* closeWindowAction_ = nullptr;
   QAction* nextTabAction_ = nullptr;
   QAction* previousTabAction_ = nullptr;
+  QAction* themeToggleAction_ = nullptr;
+  QAction* followSystemAction_ = nullptr;
   QAction* clearStatusAction_ = nullptr;
   /// Set while a context menu is open so the mark actions know which pane they
   /// belong to; the menu itself has the focus, not the tree.

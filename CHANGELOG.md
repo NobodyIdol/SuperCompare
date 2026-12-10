@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] — 2026-12-10
+
+A day theme, and a menu to switch it.
+
+![Day theme with pale-yellow surfaces](docs/images/v0.16-light-theme.png)
+
+### Added
+
+- **A light theme** for daytime use: warm pale-yellow surfaces, white panels and
+  a golden accent. Text drawn on the accent is dark brown, because white on
+  yellow is unreadable.
+- **主窗口 › 主题** menu with **主题切换** (flips between the dark and the day
+  theme) and a checkable **跟随系统** that follows the OS colour scheme, including
+  live changes while the application is running.
+- The choice is stored in `QSettings`, so the next launch starts in the same
+  theme.
+
+### Changed
+
+- Theme colours are now runtime tokens instead of compile-time constants, and
+  the widgets that used to bake them into local style sheets (tab bar, history
+  pane, detail header, recent list) read them from the shared style sheet, so a
+  switch repaints the whole application.
+
 ## [0.15.0] — 2026-12-09
 
 Detail comparisons are tabs now, like a browser.

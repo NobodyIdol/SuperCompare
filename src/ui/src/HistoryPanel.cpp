@@ -39,7 +39,7 @@ constexpr int kPathsRole = Qt::UserRole + 3;
 constexpr int kTimeRole = Qt::UserRole + 4;
 constexpr int kMissingRole = Qt::UserRole + 5;
 
-QColor tokenColor(const char* token) { return QColor::fromString(QLatin1String(token)); }
+QColor tokenColor(const QString& token) { return QColor::fromString(token); }
 
 /// Last path segment, or the path itself for roots such as `D:/`.
 QString segmentName(const QString& path) {
@@ -165,16 +165,8 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent) {
   setAttribute(Qt::WA_StyledBackground, true);
   setMinimumWidth(260);
   setMaximumWidth(440);
-  setStyleSheet(
-      QStringLiteral(
-          "QWidget#historyPanel { background: %1; border-left: 1px solid %2; }"
-          "QWidget#historyHeader, QWidget#historyEmptyPage, "
-          "QStackedWidget#historyStack { background: transparent; }"
-          "QListWidget#historyList { background: transparent; border: none; outline: none; }"
-          "QListWidget#historyList::item { background: transparent; }"
-          "QListWidget#historyList::item:hover { background: transparent; }"
-          "QListWidget#historyList::item:selected { background: transparent; }")
-          .arg(QLatin1String(tokens::kSurfaceSunken), QLatin1String(tokens::kBorder)));
+  // All of the panel's colours live in the application style sheet
+  // (#historyPanel and friends), so a theme switch restyles it with no help.
 
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -219,8 +211,6 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent) {
   auto* separator = new QFrame(this);
   separator->setObjectName(QStringLiteral("historySeparator"));
   separator->setFixedHeight(1);
-  separator->setStyleSheet(
-      QStringLiteral("background: %1; border: none;").arg(QLatin1String(tokens::kBorder)));
 
   layout->addWidget(header);
   layout->addWidget(separator);

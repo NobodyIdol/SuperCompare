@@ -37,9 +37,9 @@ constexpr char kChangedHue[] = "#D29922";  // amber
 constexpr char kLeftOnlyHue[] = "#F85149"; // red
 constexpr char kRightOnlyHue[] = "#2EA043";  // green
 
-QColor colorOf(const char* hex) { return QColor::fromString(QLatin1String(hex)); }
+QColor colorOf(const QString& hex) { return QColor::fromString(hex); }
 
-QColor withAlpha(const char* hex, float alpha) {
+QColor withAlpha(const QString& hex, float alpha) {
   QColor color = colorOf(hex);
   color.setAlphaF(alpha);
   return color;

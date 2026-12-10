@@ -52,7 +52,7 @@ constexpr int kRowPadding = 7;
 constexpr int kRowSpacing = 2;
 constexpr int kContentInset = 10;
 
-QColor tokenColor(const char* token) { return QColor::fromString(QLatin1String(token)); }
+QColor tokenColor(const QString& token) { return QColor::fromString(token); }
 
 bool pathExists(const QString& path) { return !path.isEmpty() && QFileInfo::exists(path); }
 
@@ -253,7 +253,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.15 — 开始"));
+  setWindowTitle(QStringLiteral("SuperCompare 0.16 — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
@@ -341,11 +341,8 @@ void StartPage::buildUi() {
   list->setMouseTracking(true);
   list->setFrameShape(QFrame::NoFrame);
   list->setWordWrap(false);
-  list->setStyleSheet(QStringLiteral(
-                          "QListWidget { background: %1; border: 1px solid %2;"
-                          " border-radius: %3px; padding: 4px; outline: none; }")
-                          .arg(QLatin1String(tokens::kBackground), QLatin1String(tokens::kBorder))
-                          .arg(tokens::kRadius));
+  // The frame colours come from the style sheet (#recentList), so a theme
+  // switch restyles the list without this page having to rebuild it.
   list_ = list;
   stack_->addWidget(list_);
 
@@ -809,10 +806,14 @@ void StartPage::clearPendingItem() {
 void StartPage::setStatusText(const QString& text, bool error) {
   if (statusLabel_ == nullptr) return;
   statusLabel_->setText(text);
-  // Token colours only: red for a rejected drop, dim for the pending hint.
-  statusLabel_->setStyleSheet(QStringLiteral("color: %1;")
-                                  .arg(QLatin1String(error ? tokens::kStatusDifferent
-                                                           : tokens::kTextDim)));
+  // The colour comes from the style sheet (QLabel#dropStatusLabel[error="true"]),
+  // so a theme switch recolours the hint without rebuilding it.
+  const QString errorValue = error ? QStringLiteral("true") : QStringLiteral("false");
+  if (statusLabel_->property("error").toString() != errorValue) {
+    statusLabel_->setProperty("error", errorValue);
+    statusLabel_->style()->unpolish(statusLabel_);
+    statusLabel_->style()->polish(statusLabel_);
+  }
   statusLabel_->setVisible(!text.isEmpty());
 }
 

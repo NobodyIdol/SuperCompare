@@ -1,7 +1,9 @@
 #include <QApplication>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QString>
 #include <QStringList>
+#include <QStyleHints>
 
 #include "AppController.h"
 #include "theme.h"
@@ -9,14 +11,21 @@
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.15"));
+  QApplication::setApplicationVersion(QStringLiteral("0.16"));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
   // The icon is embedded, so the window and the taskbar match the executable.
   QApplication::setWindowIcon(QIcon(QStringLiteral(":/app/appicon.png")));
 
-  sc::ui::applyDarkPalette(app);
-  app.setStyleSheet(sc::ui::styleSheet());
+  // 主题 › 跟随系统: while the preference asks for it, a change of the OS colour
+  // scheme re-applies the matching theme to the whole application.
+  sc::ui::applySavedTheme(app);
+  QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &app,
+                   [](Qt::ColorScheme) {
+                     if (sc::ui::themePreference().followSystem) {
+                       sc::ui::applySavedTheme(*qApp);
+                     }
+                   });
 
   // Windows are independent top-level widgets (start page + one per comparison),
   // and the controller decides when the process ends. Closing the last visible

@@ -34,6 +34,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabBar>
@@ -91,7 +92,7 @@ QIcon tabCloseIcon() {
   pixmap.fill(Qt::transparent);
   QPainter painter(&pixmap);
   painter.setRenderHint(QPainter::Antialiasing, true);
-  painter.setPen(QPen(QColor::fromString(QLatin1String(sc::ui::tokens::kTextDim)), 1.4));
+  painter.setPen(QPen(QColor::fromString(sc::ui::tokens::kTextDim), 1.4));
   painter.drawLine(QPointF(3.0, 3.0), QPointF(9.0, 9.0));
   painter.drawLine(QPointF(9.0, 3.0), QPointF(3.0, 9.0));
   return QIcon(pixmap);
@@ -651,10 +652,7 @@ void MainWindow::buildUi() {
   bodySplitter_->addWidget(historyPanel_);
   bodySplitter_->setStretchFactor(0, 1);
   bodySplitter_->setStretchFactor(1, 0);
-  bodySplitter_->setStyleSheet(
-      QStringLiteral("QSplitter#bodySplitter::handle { background: transparent; }"
-                     "QSplitter#bodySplitter::handle:horizontal { width: 5px; margin: 0; "
-                     "border: none; }"));
+  // The handle colours live in the application style sheet (#bodySplitter).
 
   // The folder comparison is the first page of the tab host; every double-click
   // on a file adds another page, so details no longer take over the desktop.
@@ -746,6 +744,21 @@ void MainWindow::buildMenu() {
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::History)));
   connect(historyAction_, &QAction::toggled, this, &MainWindow::setHistoryPanelVisible);
 
+  // --- theme ---------------------------------------------------------------
+  QMenu* themeMenu = menuBar()->addMenu(QStringLiteral("主题"));
+
+  themeToggleAction_ = themeMenu->addAction(QStringLiteral("主题切换"));
+  themeToggleAction_->setObjectName(QStringLiteral("actionToggleTheme"));
+  connect(themeToggleAction_, &QAction::triggered, this, &MainWindow::toggleTheme);
+
+  followSystemAction_ = themeMenu->addAction(QStringLiteral("跟随系统"));
+  followSystemAction_->setObjectName(QStringLiteral("actionFollowSystemTheme"));
+  followSystemAction_->setCheckable(true);
+  followSystemAction_->setChecked(sc::ui::themePreference().followSystem);
+  followSystemAction_->setToolTip(QStringLiteral("勾选后使用系统的浅色 / 深色设置"));
+  connect(followSystemAction_, &QAction::toggled, this, &MainWindow::setFollowSystemTheme);
+  updateThemeActions();
+
   QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助"));
 
   auto* shortcutsAction = helpMenu->addAction(QStringLiteral("快捷键"));
@@ -809,9 +822,60 @@ void MainWindow::setHistoryPanelVisible(bool visible) {
   if (historyAction_ != nullptr) historyAction_->setChecked(visible);
 }
 
+void MainWindow::toggleTheme() {
+  sc::ui::ThemePreference preference = sc::ui::themePreference();
+  // Switching by hand is an explicit choice, so it stops following the OS.
+  preference.followSystem = false;
+  preference.mode = sc::ui::currentThemeMode() == sc::ui::ThemeMode::Light
+                        ? sc::ui::ThemeMode::Dark
+                        : sc::ui::ThemeMode::Light;
+  sc::ui::setThemePreference(preference);
+  sc::ui::applyTheme(*qApp, preference.mode);
+}
+
+void MainWindow::setFollowSystemTheme(bool enabled) {
+  sc::ui::ThemePreference preference = sc::ui::themePreference();
+  preference.followSystem = enabled;
+  sc::ui::setThemePreference(preference);
+  sc::ui::applyTheme(*qApp, enabled ? sc::ui::systemThemeMode() : preference.mode);
+}
+
+void MainWindow::updateThemeActions() {
+  if (themeToggleAction_ == nullptr) return;
+  const bool light = sc::ui::currentThemeMode() == sc::ui::ThemeMode::Light;
+  themeToggleAction_->setText(light ? QStringLiteral("主题切换（当前：浅色）")
+                                    : QStringLiteral("主题切换（当前：深色）"));
+  themeToggleAction_->setToolTip(light ? QStringLiteral("切换到深色主题")
+                                       : QStringLiteral("切换到浅色（淡黄色）主题"));
+  if (followSystemAction_ != nullptr) {
+    // setChecked() would re-enter the handler that updated us; the blocker
+    // keeps the menu in step with the stored preference.
+    const QSignalBlocker blocker(followSystemAction_);
+    followSystemAction_->setChecked(sc::ui::themePreference().followSystem);
+  }
+}
+
+void MainWindow::handleThemeChanged() {
+  // Colours and icons cached at construction time follow the new tokens here;
+  // everything else is repainted by the style-sheet application.
+  if (model_ != nullptr) model_->refreshThemeColors();
+  if (tabs_ != nullptr) {
+    for (int index = 0; index < tabs_->count(); ++index) {
+      auto* button = qobject_cast<QToolButton*>(
+          tabs_->tabBar()->tabButton(index, QTabBar::RightSide));
+      if (button != nullptr) button->setIcon(tabCloseIcon());
+    }
+  }
+  updateThemeActions();
+  update();
+}
+
 void MainWindow::connectSignals() {
   createShortcutActions();
   createMarkActions();
+
+  connect(&sc::ui::ThemeNotifier::instance(), &sc::ui::ThemeNotifier::themeChanged, this,
+          &MainWindow::handleThemeChanged);
 
   connect(historyPanel_, &sc::ui::HistoryPanel::entryActivated, this,
           &MainWindow::historyComparisonRequested);
