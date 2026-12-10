@@ -28,6 +28,7 @@ class QModelIndex;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
+class QTabWidget;
 class QTreeView;
 class QWidget;
 
@@ -123,6 +124,19 @@ class MainWindow final : public QMainWindow {
 
   /// Opens the non-modal text detail window for one row of either tree.
   void openDetailWindow(const QModelIndex& index);
+  /// Adds (or focuses) the 页签 that compares one file pair. The 文件夹对比 page
+  /// stays at the first position and is never closable.
+  void openDetailTab(const QString& leftFile, const QString& rightFile,
+                     const QString& relativePath);
+  /// Closes tab `index` unless it is the 文件夹对比 page.
+  void closeDetailTab(int index);
+  /// Tab index of an open detail page for the same pair, or -1.
+  int findDetailTab(const QString& leftFile, const QString& rightFile) const;
+  /// Ctrl+W: closes the active detail tab, or the window when the folder page
+  /// is active.
+  void closeActivePageOrWindow();
+  void activateNextTab();
+  void activatePreviousTab();
 
   // --- marking -------------------------------------------------------------
 
@@ -172,6 +186,9 @@ class MainWindow final : public QMainWindow {
   /// Holds the comparison splitter and the optional history pane, so the pane
   /// can appear on the right without restructuring the central widget.
   QSplitter* bodySplitter_ = nullptr;
+  /// Tab host: page 0 is the folder comparison, detail comparisons follow.
+  QTabWidget* tabs_ = nullptr;
+  QWidget* folderPage_ = nullptr;
   sc::ui::HistoryPanel* historyPanel_ = nullptr;
   QAction* historyAction_ = nullptr;
   int historyPanelWidth_ = 320;
@@ -194,6 +211,8 @@ class MainWindow final : public QMainWindow {
   QAction* nextDifferenceAction_ = nullptr;
   QAction* focusIgnoreAction_ = nullptr;
   QAction* closeWindowAction_ = nullptr;
+  QAction* nextTabAction_ = nullptr;
+  QAction* previousTabAction_ = nullptr;
   QAction* clearStatusAction_ = nullptr;
   /// Set while a context menu is open so the mark actions know which pane they
   /// belong to; the menu itself has the focus, not the tree.

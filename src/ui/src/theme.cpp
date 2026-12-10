@@ -235,6 +235,52 @@ QHeaderView::section:last {
   border-right: none;
 }
 
+/* ---- tabs ------------------------------------------------------------ */
+/* Browser-style page tabs: rounded tops, the active page merging into the
+   content below, and no frame around the pane. */
+QTabWidget::pane {
+  border: none;
+  background: @bg@;
+}
+QTabWidget::tab-bar {
+  left: 4px;
+}
+QTabBar {
+  background: transparent;
+  qproperty-drawBase: 0;
+}
+QTabBar::tab {
+  background: @surfaceSunken@;
+  color: @textDim@;
+  border: 1px solid @border@;
+  border-bottom: none;
+  border-top-left-radius: 9px;
+  border-top-right-radius: 9px;
+  padding: 6px 8px;
+  margin: 4px 2px 0px 0px;
+  min-width: 88px;
+  max-width: 220px;
+}
+QTabBar::tab:hover:!selected {
+  background: @surfaceHover@;
+  color: @text@;
+}
+QTabBar::tab:selected {
+  background: @bg@;
+  color: @text@;
+  margin-top: 2px;
+  padding-top: 8px;
+}
+QToolButton#tabCloseButton {
+  background: transparent;
+  border: none;
+  padding: 0px;
+}
+QToolButton#tabCloseButton:hover {
+  background: @selection@;
+  border-radius: 4px;
+}
+
 /* ---- splitter -------------------------------------------------------- */
 QSplitter {
   background: transparent;

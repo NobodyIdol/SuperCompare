@@ -11,8 +11,10 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -25,13 +27,19 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QPainter>
+#include <QPen>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -55,6 +63,7 @@
 #include "FolderCompareModel.h"
 #include "HistoryPanel.h"
 #include "ShortcutsDialog.h"
+#include "theme.h"
 
 namespace {
 
@@ -74,6 +83,19 @@ constexpr int kSyncColumnWidth = 46;
 
 /// Indeterminate progress bar width in the status bar.
 constexpr int kProgressBarWidth = 150;
+
+/// Edge-style tab close glyph, drawn rather than loaded so it follows the theme
+/// and no icon file has to ship.
+QIcon tabCloseIcon() {
+  QPixmap pixmap(12, 12);
+  pixmap.fill(Qt::transparent);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  painter.setPen(QPen(QColor::fromString(QLatin1String(sc::ui::tokens::kTextDim)), 1.4));
+  painter.drawLine(QPointF(3.0, 3.0), QPointF(9.0, 9.0));
+  painter.drawLine(QPointF(9.0, 3.0), QPointF(3.0, 9.0));
+  return QIcon(pixmap);
+}
 
 /// Session token of a comparison mode, as written to recent.json.
 QString modeToken(sc::fs::CompareMode mode) {
@@ -634,8 +656,30 @@ void MainWindow::buildUi() {
                      "QSplitter#bodySplitter::handle:horizontal { width: 5px; margin: 0; "
                      "border: none; }"));
 
+  // The folder comparison is the first page of the tab host; every double-click
+  // on a file adds another page, so details no longer take over the desktop.
+  folderPage_ = new QWidget(central);
+  folderPage_->setObjectName(QStringLiteral("folderComparePage"));
+  auto* folderLayout = new QVBoxLayout(folderPage_);
+  folderLayout->setContentsMargins(0, 0, 0, 0);
+  folderLayout->setSpacing(0);
+  folderLayout->addWidget(bodySplitter_, 1);
+
+  tabs_ = new QTabWidget(central);
+  tabs_->setObjectName(QStringLiteral("comparisonTabs"));
+  tabs_->setDocumentMode(true);
+  tabs_->setMovable(true);
+  tabs_->setElideMode(Qt::ElideRight);
+  tabs_->setUsesScrollButtons(true);
+  tabs_->tabBar()->setExpanding(false);
+  tabs_->tabBar()->setDrawBase(false);
+  tabs_->addTab(folderPage_, QStringLiteral("文件夹对比"));
+  // The folder page must stay open; it has no close button of its own.
+  tabs_->tabBar()->setTabButton(0, QTabBar::RightSide, nullptr);
+  connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeDetailTab);
+
   outer->addWidget(toolbar_, 0);
-  outer->addWidget(bodySplitter_, 1);
+  outer->addWidget(tabs_, 1);
   setCentralWidget(central);
 
   QStatusBar* bar = statusBar();
@@ -745,6 +789,11 @@ void MainWindow::setHistoryPanelVisible(bool visible) {
   }
 
   if (visible) {
+    // The pane lives in the folder page; showing it while a detail tab is
+    // active would appear to do nothing, so bring that page forward first.
+    if (tabs_ != nullptr && tabs_->currentWidget() != folderPage_ && folderPage_ != nullptr) {
+      tabs_->setCurrentWidget(folderPage_);
+    }
     // HistoryPanel::showEvent() rebuilds the rows, so the day headings and
     // clocks are current even after the panel was closed for a long time.
     historyPanel_->show();
@@ -875,7 +924,13 @@ void MainWindow::createShortcutActions() {
   connect(focusIgnoreAction_, &QAction::triggered, this, &MainWindow::focusIgnoreRules);
 
   closeWindowAction_ = makeAction(sc::shortcuts::Id::CloseWindow, "actionCloseWindow");
-  connect(closeWindowAction_, &QAction::triggered, this, &QWidget::close);
+  connect(closeWindowAction_, &QAction::triggered, this, &MainWindow::closeActivePageOrWindow);
+
+  nextTabAction_ = makeAction(sc::shortcuts::Id::NextTab, "actionNextTab");
+  connect(nextTabAction_, &QAction::triggered, this, &MainWindow::activateNextTab);
+
+  previousTabAction_ = makeAction(sc::shortcuts::Id::PreviousTab, "actionPreviousTab");
+  connect(previousTabAction_, &QAction::triggered, this, &MainWindow::activatePreviousTab);
 
   // A dismissal rather than an operation: it stays enabled and the handler
   // refuses to interrupt a scan or a sync.
@@ -1012,9 +1067,8 @@ void MainWindow::openDetailWindow(const QModelIndex& index) {
                                 ? QDir::toNativeSeparators(QDir(rightRoot).filePath(relativePath))
                                 : QString();
 
-  // One window per double-click; the window deletes itself on close.
-  auto* detail = new DetailWindow(leftFile, rightFile, relativePath);
-  detail->show();
+  // One tab per double-click; the tab host owns the page from then on.
+  openDetailTab(leftFile, rightFile, relativePath);
 }
 
 void MainWindow::openDetailForPath(const QString& relativePath) {
@@ -1046,8 +1100,7 @@ void MainWindow::openDetailForPath(const QString& relativePath) {
             entry.hasL ? QDir::toNativeSeparators(QDir(leftRoot).filePath(built)) : QString();
         const QString rightFile =
             entry.hasR ? QDir::toNativeSeparators(QDir(rightRoot).filePath(built)) : QString();
-        auto* detail = new DetailWindow(leftFile, rightFile, built);
-        detail->show();
+        openDetailTab(leftFile, rightFile, built);
         return;
       }
     }
@@ -1055,6 +1108,104 @@ void MainWindow::openDetailForPath(const QString& relativePath) {
       stack.push_back(result->children_begin(entry)[i]);
     }
   }
+}
+
+void MainWindow::openDetailTab(const QString& leftFile, const QString& rightFile,
+                               const QString& relativePath) {
+  if (tabs_ == nullptr) return;
+
+  // A second double-click on the same row focuses the page instead of loading
+  // the same bytes again.
+  const int existing = findDetailTab(leftFile, rightFile);
+  if (existing >= 0) {
+    tabs_->setCurrentIndex(existing);
+    return;
+  }
+
+  auto* detail = new DetailWindow(leftFile, rightFile, relativePath, tabs_);
+  detail->setProperty("detailLeft", leftFile);
+  detail->setProperty("detailRight", rightFile);
+
+  QString title = QFileInfo(relativePath).fileName();
+  if (title.isEmpty()) title = relativePath;
+  const int index = tabs_->addTab(detail, title);
+  tabs_->setTabToolTip(index,
+                       QStringLiteral("%1\n%2\n双击页签切换，✕ 关闭")
+                           .arg(leftFile.isEmpty() ? QStringLiteral("（左侧无此文件）") : leftFile,
+                                rightFile.isEmpty() ? QStringLiteral("（右侧无此文件）")
+                                                    : rightFile));
+
+  // Qt's built-in close button is a style pixmap that the dark theme cannot
+  // recolour; a small tool button with the drawn glyph matches the rest.
+  auto* closeButton = new QToolButton(tabs_->tabBar());
+  closeButton->setObjectName(QStringLiteral("tabCloseButton"));
+  closeButton->setIcon(tabCloseIcon());
+  closeButton->setIconSize(QSize(12, 12));
+  closeButton->setFixedSize(18, 18);
+  closeButton->setAutoRaise(true);
+  closeButton->setCursor(Qt::ArrowCursor);
+  closeButton->setToolTip(QStringLiteral("关闭页签"));
+  connect(closeButton, &QToolButton::clicked, this, [this, detail]() {
+    if (tabs_ == nullptr) return;
+    const int pageIndex = tabs_->indexOf(detail);
+    if (pageIndex >= 0) closeDetailTab(pageIndex);
+  });
+  tabs_->tabBar()->setTabButton(index, QTabBar::RightSide, closeButton);
+
+  // Opening a page makes it the active one, like a browser.
+  tabs_->setCurrentIndex(index);
+}
+
+int MainWindow::findDetailTab(const QString& leftFile, const QString& rightFile) const {
+  if (tabs_ == nullptr) return -1;
+  for (int index = 0; index < tabs_->count(); ++index) {
+    QWidget* page = tabs_->widget(index);
+    if (page == nullptr || page == folderPage_) continue;
+    const QString left = page->property("detailLeft").toString();
+    const QString right = page->property("detailRight").toString();
+    if (left.compare(leftFile, Qt::CaseInsensitive) == 0 &&
+        right.compare(rightFile, Qt::CaseInsensitive) == 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+void MainWindow::closeDetailTab(int index) {
+  if (tabs_ == nullptr || index < 0 || index >= tabs_->count()) return;
+  QWidget* page = tabs_->widget(index);
+  if (page == nullptr || page == folderPage_) return;
+  tabs_->removeTab(index);
+  // The page owns a loader thread; deleteLater() lets the removal settle before
+  // the destructor joins that thread.
+  page->deleteLater();
+}
+
+void MainWindow::closeActivePageOrWindow() {
+  if (tabs_ == nullptr) {
+    close();
+    return;
+  }
+  // Edge behaviour: Ctrl+W closes the page, and only the folder comparison
+  // (which cannot be closed) makes it close the window instead. The page is
+  // identified by pointer, not by index, because tabs can be dragged around.
+  const int index = tabs_->currentIndex();
+  if (index >= 0 && tabs_->widget(index) != folderPage_) {
+    closeDetailTab(index);
+    return;
+  }
+  close();
+}
+
+void MainWindow::activateNextTab() {
+  if (tabs_ == nullptr || tabs_->count() < 2) return;
+  tabs_->setCurrentIndex((tabs_->currentIndex() + 1) % tabs_->count());
+}
+
+void MainWindow::activatePreviousTab() {
+  if (tabs_ == nullptr || tabs_->count() < 2) return;
+  const int previous = (tabs_->currentIndex() - 1 + tabs_->count()) % tabs_->count();
+  tabs_->setCurrentIndex(previous);
 }
 
 void MainWindow::selectNextDifference() {

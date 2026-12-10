@@ -42,6 +42,10 @@ QKeySequence key(Id id) {
       return QKeySequence(Qt::CTRL | Qt::Key_H);
     case Id::CloseWindow:
       return QKeySequence(Qt::CTRL | Qt::Key_W);
+    case Id::NextTab:
+      return QKeySequence(Qt::CTRL | Qt::Key_Tab);
+    case Id::PreviousTab:
+      return QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab);
     case Id::Refresh:
       return QKeySequence(Qt::Key_F5);
     case Id::SwapPaths:
@@ -88,7 +92,9 @@ const QVector<Row>& rows() {
   static const QVector<Row> table = {
       {Id::NewComparison, Group::File, QStringLiteral("新建对比（选择两个文件夹）")},
       {Id::History, Group::File, QStringLiteral("显示历史对比")},
-      {Id::CloseWindow, Group::File, QStringLiteral("关闭当前窗口")},
+      {Id::CloseWindow, Group::File, QStringLiteral("关闭当前页签；只剩文件夹对比时关闭窗口")},
+      {Id::NextTab, Group::File, QStringLiteral("下一个页签")},
+      {Id::PreviousTab, Group::File, QStringLiteral("上一个页签")},
 
       {Id::Refresh, Group::Compare, QStringLiteral("重新对比")},
       {Id::SwapPaths, Group::Compare, QStringLiteral("交换左右文件夹")},
@@ -147,11 +153,11 @@ ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   table->setStyleSheet(
       QStringLiteral("QTableWidget { background: %1; border: 1px solid %2;"
                      " border-radius: 6px; }")
-          .arg(QLatin1String(sc::ui::tokens::kBackground),
-               QLatin1String(sc::ui::tokens::kBorder)));
+          .arg(sc::ui::tokens::kBackground,
+               sc::ui::tokens::kBorder));
 
   const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-  const QColor dim = QColor::fromString(QLatin1String(sc::ui::tokens::kTextDim));
+  const QColor dim = QColor::fromString(sc::ui::tokens::kTextDim);
 
   int rowCount = 0;
   for (const auto& group : sc::shortcuts::groups()) {

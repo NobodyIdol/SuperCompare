@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] — 2026-12-09
+
+Detail comparisons are tabs now, like a browser.
+
+![Detail comparison in a tab](docs/images/v0.15-tabs.png)
+
+### Changed
+
+- **Double-clicking a file opens a tab**, not a separate window. The main
+  window's centre is a tab strip whose first tab is 文件夹对比 (never closable);
+  each detail comparison gets its own tab, titled with the file name.
+- Double-clicking the same pair again focuses the existing tab instead of
+  loading the files twice. Tabs can be dragged to reorder, and closing the last
+  detail tab returns to the folder comparison.
+- `Ctrl+W` closes the active tab and only closes the window when the folder
+  comparison is active; `Ctrl+Tab` / `Ctrl+Shift+Tab` move between tabs. Both
+  bindings are in the shared shortcut table, so F1 lists them.
+- Comparing two files from the start page still opens a standalone detail
+  window, which reuses the same widget.
+
 ## [0.14.1] — 2026-12-09
 
 ### Fixed

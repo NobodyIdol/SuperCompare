@@ -24,6 +24,8 @@ enum class Id {
   NewComparison,
   History,
   CloseWindow,
+  NextTab,
+  PreviousTab,
   Refresh,
   SwapPaths,
   NextDifference,
