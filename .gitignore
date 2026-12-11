@@ -62,3 +62,10 @@ dist/
 # folders and paths. docs/appicon.png (the README logo) is the one image that is
 # published.
 docs/images/
+
+# ---- Signing keys ----
+# The update-signing private key lives outside the repository; this keeps a copy
+# from ever being committed by accident.
+supercompare-signing.key
+*.key
+*.pem
