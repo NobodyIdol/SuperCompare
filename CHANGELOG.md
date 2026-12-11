@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] — 2026-12-11
+
+The window is a plugin now: a small launcher owns the process, and everything the
+user sees ships as `ui/<version>/supercompare_ui.dll` — the piece a future update
+can replace on its own.
+
+### Changed
+
+- **The application is split into a launcher and an interface module.**
+  `SuperCompare.exe` creates the QApplication, resolves the command line and loads
+  the newest compatible `supercompare_ui.dll`; windows, menus, views and the theme
+  live in the module. Qt checks the module's build key (Qt version, compiler,
+  architecture) before loading it, and the launcher checks the API version after,
+  so a module from another build is refused instead of crashing.
+- **The interface module links the engine statically.** `std::string` and C++
+  exceptions never cross a DLL boundary, which keeps the split from turning into
+  the usual Windows ABI trap. The cost is that a module carries its own copy of
+  the engine; the shipped interface and engine are always built together.
+- **`version.hpp` is header-only**, so the launcher, the module and the CLI all
+  report the same version without any of them linking the engine.
+- `scripts/package.ps1` now lays the module out under `ui/<version>/` and
+  publishes `ui-<version>.zip` (module + ui-pack) next to the full package, so the
+  small artifact an update needs already exists.
+
 ## [0.18.0] — 2026-12-11
 
 The replaceable part of the installation is a real directory now, and a script

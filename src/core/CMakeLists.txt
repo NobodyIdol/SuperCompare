@@ -1,5 +1,4 @@
 add_library(supercompare_core STATIC
-  src/version.cpp
   src/fs/path_arena.cpp
   src/fs/path_compare.cpp
   src/fs/filter.cpp

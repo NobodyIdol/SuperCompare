@@ -69,6 +69,11 @@ add_subdirectory(src/cli)
 
 if(SUPERCOMPARE_BUILD_UI)
   add_subdirectory(src/ui)
+  # The launcher needs the kernel contract only; it loads the interface module at
+  # run time, which is what makes the interface replaceable.
+  if(TARGET supercompare_ui)
+    add_subdirectory(src/shell)
+  endif()
 endif()
 
 if(SUPERCOMPARE_BUILD_TESTS)

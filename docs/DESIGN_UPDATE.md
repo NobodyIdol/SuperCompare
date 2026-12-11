@@ -17,15 +17,15 @@
 所以要先做一次**内核 / 界面分层**，之后才能实现你要的效果：
 
 > 点「检查更新」→ 发现界面更新 → 点「立即更新」→ 只下载 **1.5–3 MB** 的界面包 →
-> 内核（exe、`supercompare_core`、Qt 运行时、第三方库）一个字节都不动 → 重启一次即可用上新界面，
+> 内核（exe、Qt 运行时、第三方库）一个字节都不动 → 重启一次即可用上新界面，
 > 用户不换包、不重装。
 
 推荐路线是 **B（数据包）打底 + C（界面模块）为主干 + A（整包增量）兜底**，见 §3、§4。
 
 | 层 | 内容 | 体积（当前实测） | 更新频率 | 更新方式 |
 |---|---|---|---|---|
-| **内核** | 引导器 `SuperCompare.exe`、`supercompare_core.dll`、Qt 运行时、第三方 DLL | 67.6 MB 中除界面层外约 **63.4 MB**（Qt 运行时独占 ≈ 52 MB） | 低（月/季） | 完整包 / 整包增量 |
-| **界面模块** | `supercompare_ui.dll`（Qt Widgets 代码） | 4.2 MB → zip ≈ 1.6 MB | 高（每次 UI 迭代） | 独立下载、独立版本 |
+| **内核** | 引导器 `SuperCompare.exe`、Qt 运行时、`supercompare-cli.exe`（引擎静态链接在其中） | 完整安装约 63 MB（Qt 运行时独占 ≈ 52 MB） | 低（季度级） | 完整包 / 整包增量 |
+| **界面模块** | `supercompare_ui.dll`（Qt Widgets 代码 + 静态链接的引擎） | 4.4 MB → zip **1.26 MB** | 高（每次 UI/引擎迭代） | 独立下载、独立版本 |
 | **界面数据包** | QSS、颜色令牌、图标、翻译、法律文本、帮助文案 | < 200 KB | 随时（含文案/换肤） | **可无重启** |
 
 ---
@@ -126,23 +126,25 @@ Qt Widgets 的窗口、布局、事件、快捷键都是编译后的机器码。
 | 0.12.0 | 工具栏合并 | 界面 | 界面包 |
 | 0.11.0 | 控件上移到顶部 | 界面 | 界面包 |
 | 0.10.0 | 应用图标 | **数据包** | 数据包，可无重启 |
-| 0.9.1 | GUI 子系统修复（链接属性） | **内核**（exe） | 内核包 |
+| 0.9.1 | GUI 子系统修复（链接属性） | **内核**（引导器） | 内核包 |
 | 0.9.0 | 直接对比两个文件 | 界面 | 界面包 |
-| 0.8.0 | `.xls` 读取器 | **内核**（core） | 内核包 |
+| 0.8.0 | `.xls` 读取器 | **引擎**（静态链接在界面模块里） | 界面包 |
 | 0.7.0 | 快捷键 + 关于（法律文本） | 界面 + 数据包 | 界面包 |
 | 0.6.0 | 拖放对比 | 界面 | 界面包 |
 | 0.5.0 | 开始页 + recent.json | 界面 | 界面包 |
-| 0.4.0 | 表格对比视图 | **内核**（读取/对齐/单元格 diff）+ 界面（视图） | 内核包 + 界面包 |
+| 0.4.0 | 表格对比视图 | **引擎**（读取/对齐/单元格 diff）+ 界面 | 界面包 |
 
-**结论：15 个版本里 12 个只动界面层**——如果当时就有分层，用户每次只下 1.6 MB，而不是 67 MB。
+**结论：15 个版本里 14 个只动界面包**——如果当时就有分层，用户每次只下 1.26 MB，而不是 67 MB。
 
 **必然要动内核的清单**（除此之外都不必）：
 
-- 新的文件格式/解析器（`.ods`、`.xlsb`）、新的 diff 算法或性能优化；
-- 新的第三方依赖、Qt 版本升级、编译器/工具链升级（0.9.1 这类链接属性改动同理）；
-- `kernel_api` 增删接口（旧界面要用新能力，必须先有新内核）；
-- CLI 新参数、配置/数据 schema 的破坏性变更、Windows 集成（回收站、注册表、文件关联）；
-- 安全相关的强制变更（例如轮换更新签名公钥）。
+- 引导器本身：参数解析、模块查找规则、更新器逻辑；
+- Qt 版本升级、编译器/工具链升级；
+- 安装布局或打包方式的改变、签名公钥轮换；
+- CLI 新参数（`supercompare-cli.exe` 属于内核）。
+
+> 引擎改动（新的 `.ods` 解析、diff 性能优化）走**界面包**，因为引擎静态链接在界面模块里
+> （§4.1 的取舍）。这反而让用户更省流量：1.26 MB 就能拿到引擎修复。
 
 **"内核更新"也不等于"重新安装"**：不卸载、不清数据（`QSettings`、`recent.json` 原样保留）、
 不提权、不弹 UAC。差别只在于下载量：整包 48–63 MB；做了 P4 增量后约 2–8 MB。实现上，
@@ -166,66 +168,60 @@ QML 重写（§3.1 已否决）；而且内核越小，界面越依赖它的接�
 
 ## 4. 推荐架构（C，界面模块化）
 
-### 4.1 分层与启动流程
+### 4.1 分层与启动流程（已实现）
 
 ```
-%LOCALAPPDATA%\Programs\SuperCompare\          ← 安装根（per-user，免管理员）
-├─ SuperCompare.exe                            ← 内核：引导器（无 UI 代码）
-│    1) 单实例互斥  2) 有 pending 更新就先应用  3) 建 QApplication
-│    4) 选最新兼容的界面模块  5) QPluginLoader::load  6) shell->run(argc, argv)
-├─ supercompare_core.dll                       ← 内核：纯 C++20 引擎（零 Qt），导出面冻结
-├─ supercompare-cli.exe                        ← 内核：命令行（随完整包更新）
-├─ Qt6Core.dll / Qt6Gui.dll / Qt6Widgets.dll / Qt6Network.dll / platform 插件…
-├─ ui\
-│  ├─ 0.15.0\ supercompare_ui.dll + ui-pack\   ← 界面层（可独立替换）
-│  ├─ 0.16.0\ supercompare_ui.dll + ui-pack\
-│  └─ current.json                             ← {"version":"0.16.0","api":1}
-├─ updates\                                    ← 下载暂存（校验通过才落地）
-└─ logs\update.log
+%LOCALAPPDATA%\Programs\SuperCompare\            ← 安装根（per-user，免管理员）
+├─ SuperCompare.exe                              ← 内核：引导器（参数、QApplication、选模块、更新）
+│    1)（P2）应用待安装更新  2) 建 QApplication  3) 解析 --left/--right/--open/--diagnose
+│    4) 在 ui\ 下按版本倒序找模块  5) QPluginLoader 加载（Qt build key 校验）
+│    6) 校验 apiVersion  7) shell->run(options) 建窗口并跑事件循环
+├─ supercompare-cli.exe                          ← 内核：命令行（引擎静态链接，随完整包更新）
+├─ Qt6Core.dll / Qt6Gui.dll / Qt6Widgets.dll / platform 插件…
+├─ ui-pack\                                      ← 数据层：可无重启替换
+│  ├─ theme\base.qss   icons\   legal\
+╰─ ui\0.19.0\supercompare_ui.dll                 ← 界面层：引擎静态链接在内，可独立替换
 ```
 
-关键点：**引导器自己就是更新器**。它在 `QApplication` 之前运行，此时 `supercompare_ui.dll`
-还没被加载，目录可以随意改名/删除——不需要第二个进程，也不需要"重启后安装"。这也意味着
-引导器要尽量小且稳定（它只能靠完整包升级）。
+关键点：**引导器自己就是更新器**。它在建立窗口之前运行，此时界面模块还没被加载，
+`ui\<版本>\` 目录可以随意改名/删除——不需要第二个进程，也不需要"重启后安装"。
+引导器必须尽量小且稳定，它只能靠完整包升级。
 
-### 4.2 内核 / 界面契约（本方案最重要的设计）
+**引擎放在界面模块里，而不是单独的 `core.dll`**。理由：跨 DLL 传 `std::string`、容器和异常
+在 Windows 上要同 CRT、同工具链，才能保证不炸；把引擎和界面编译进同一个模块后，这些东西
+永远不出模块边界，拆分风险降到最低。代价是引擎改动也要跟着发界面包——但界面包只有 1.26 MB，
+比"内核包"更便宜，所以这个取舍对用户是更有利的。
+
+### 4.2 内核 / 界面契约（已实现）
 
 ```cpp
 // src/kernel_api/include/supercompare/kernel_api.hpp —— 随内核版本化冻结
 namespace sc::api {
 
-/// 内核暴露给界面模块的唯一入口。只增不改：删函数或改签名 = 主版本 +1。
-struct KernelServices {
-  virtual ~KernelServices() = default;
-  virtual int   apiVersion() const = 0;        // 当前 1
-  virtual const char* kernelVersion() const = 0;  // "0.15.0"
-  virtual IScanner& scanner() = 0;
-  virtual ITableLoader& tableLoader() = 0;
-  virtual ITextDiffer& textDiffer() = 0;
-  virtual ISyncService& sync() = 0;
-  virtual IUpdateService& updates() = 0;       // 界面只负责画，不负责下载
-  virtual ISettingsStore& settings() = 0;
+inline constexpr int  kApiVersion = 1;                       // 加成员不涨，删/改才涨
+inline constexpr char kAppShellIid[] = "org.supercompare.AppShell/1";
+
+struct LaunchOptions { QString left, right, openPath; bool diagnose; };
+
+class IAppShell {                    // 界面模块必须实现的接口
+ public:
+  virtual ~IAppShell() = default;
+  virtual int apiVersion() const = 0;                  // 编译时依赖的内核 API 版本
+  virtual int run(const LaunchOptions& options) = 0;   // 建窗口 + 事件循环，返回进程退出码
 };
 
 }  // namespace sc::api
+Q_DECLARE_INTERFACE(sc::api::IAppShell, "org.supercompare.AppShell/1")
 ```
 
-界面模块（**Qt 插件**，`Q_PLUGIN_METADATA`）只实现两个函数：
-
-```cpp
-class IAppShell {                 // 界面模块必须导出的接口
- public:
-  virtual ~IAppShell() = default;
-  virtual int apiVersion() const = 0;      // 编译时依赖的内核 API 版本
-  virtual int run(int argc, char** argv) = 0;  // 创建窗口、进入事件循环
-};
-```
+契约只有这三样：**一个版本号、一个选项结构体、一个 `run()`**。内核不向界面暴露引擎服务——
+引擎就在模块里，界面直接调用，不需要再包一层接口（见 §4.1 的取舍说明）。
 
 **为什么用 Qt 插件而不是裸 DLL**：`QPluginLoader` 会自动校验插件内嵌的 *build key*
 （Qt 版本 + 编译器 + 架构）。Qt 版本对不上的界面模块**直接拒绝加载**，不会在 CRT 边界上崩。
 这是免费的兼容性护栏。
 
-**兼容规则**（写进 manifest，由引导器判断）：
+**兼容规则**（已实现在引导器里）：
 
 | 条件 | 结果 |
 |---|---|
@@ -240,39 +236,40 @@ class IAppShell {                 // 界面模块必须导出的接口
 > manifest 里写明 `toolchain` 与 `qt` 字段，引导器校验不过就拒绝。项目不开放第三方插件
 > （[DESIGN.md](DESIGN.md) 已明确"不做插件市场"），所以不需要 C ABI 那种更重的隔离。
 
-### 4.3 CMake 目标变化
+### 4.3 CMake 目标（已实现）
 
-| 目标 | 现在 | 改后 |
+| 目标 | 改前 | 现在 |
 |---|---|---|
-| `supercompare_core` | `STATIC` | **`SHARED`** + `SC_CORE_API` 导出宏（`generate_export_header`） |
-| `supercompare-ui` | `qt_add_executable` | **`qt_add_library(... MODULE)`** + `Q_PLUGIN_METADATA` |
-| `supercompare`（新） | — | 引导器 exe：链接 core + Qt Core/Gui/Network，**不含任何 Widget** |
-| `supercompare_tests` | 链接 core | 不变（core 变动态库不影响） |
+| `supercompare_core` | `STATIC`，UI/CLI 共用 | 仍是 `STATIC`，被界面模块和 CLI 各自链接 |
+| `supercompare_ui`（原 `supercompare-ui`） | `qt_add_executable` | **`qt_add_library(... MODULE)`** + `Q_PLUGIN_METADATA`，产出 `supercompare_ui.dll` |
+| `supercompare`（新） | — | 引导器，产出 `SuperCompare.exe`；只链接 Qt + `kernel_api`，**不链接引擎** |
+| `supercompare_tests` | 链接 core | 不变（71 个用例全过） |
+
+开发构建会自动把引导器复制到 `build/src/ui/`，和模块、`ui-pack/` 放在一起，所以
+`build/src/ui/SuperCompare.exe` 可以直接跑——这正是打包后的目录形状。
 
 ### 4.4 界面数据包与覆盖顺序
 
-仓库源目录是 `src/ui-pack/`，打包后位于 `ui/<ver>/ui-pack/`：
+仓库源目录是 `src/ui-pack/`，打包后位于安装根：`<安装根>/ui-pack/`（与 `SuperCompare.exe` 同级）：
 
 ```
-ui/<ver>/ui-pack/
+ui-pack/
 ├─ theme/base.qss     一套模板服务深浅两套主题，@token@ 占位符在运行时替换
-├─ icons/*.png        待接入
-├─ i18n/*.qm|*.json   待接入
-└─ legal/*            LICENSE / NOTICE / THIRD_PARTY_NOTICES（待接入）
+├─ icons/*.png|ico    窗口图标（exe 自身图标在链接期固定，不能这样换）
+├─ i18n/*.qm          翻译装载点（字符串还没迁到 tr()，放了也暂时无效果）
+└─ legal/*            LICENSE / NOTICE / THIRD_PARTY_NOTICES（正本仍在仓库根）
 ```
 
-加载规则：**磁盘优先，找不到回落内置资源**（`:/ui-pack/theme/base.qss`）。C++ 里的字符串已经
-删掉，内置副本与磁盘副本来自**同一个源文件**（CMake 用 `qt_add_resources` 嵌一份，构建后复制一份到
-可执行文件旁），两处不会漂移。这样：
+加载规则：**磁盘优先，找不到回落内置资源**（`:/ui-pack/...`）。内置副本与磁盘副本来自
+**同一个源文件**（CMake 用 `qt_add_resources` 嵌一份，构建后镜像一份到可执行文件旁），两处不会漂移。
 
 - 数据包缺失/损坏/为空 → 回落到内置副本，行为与今天完全一致，不会白屏；
-- 法律文本即使被篡改，内置副本仍在（合规要求：许可证必须随软件分发）。
+- 法律文本即使被替换，内置副本仍在（合规要求：许可证必须随软件分发）。
 
 `applySavedTheme()` 每次应用主题都会重新读取模板，所以**改完 QSS 切一次主题就生效**，不用重启、
-不用重编译；`--diagnose` 会打印实际加载的是哪个文件、多少字节，作为"这一包真的生效了"的证据。
+不用重编译；`--diagnose` 会逐条打印每个 pack 文件的实际来源，作为"这一包真的生效了"的证据。
 
-> 状态（2026-12-10）：`theme/base.qss` 已外置并验证通过；图标、法律文本、翻译仍编译进 exe，
-> 按同一套"磁盘优先 + 内置回退"的解析器接入即可。
+> 实现状态（2026-12-11）：样式表、图标、法律文本已全部外置并验证；i18n 只留装载点。
 
 ---
 
@@ -599,7 +596,7 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 | # | 标准 |
 |---|---|
 | 1 | 从 `内核 0.15.0 + 界面 0.15.0` 更新到 `界面 0.16.0`：下载 ≤ 3 MB，10 Mbps 下 ≤ 20 秒完成下载+安装 |
-| 2 | 更新后 `SuperCompare.exe`、`supercompare_core.dll`、全部 `Qt6*.dll` 的 **SHA-256 与更新前完全一致** |
+| 2 | 更新后 `SuperCompare.exe`、`supercompare-cli.exe`、全部 `Qt6*.dll` 的 **SHA-256 与更新前完全一致** |
 | 3 | About 显示 `界面包 0.16.0 · 内核 0.15.0`，与实际文件一致 |
 | 4 | 校验失败（篡改 1 字节 / 截断 / 签名错误）→ 拒绝安装，现有版本照常启动 |
 | 5 | 新界面 5 秒内未自检成功 → 下次启动自动回滚，且最多尝试 2 次 |
@@ -613,6 +610,9 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 
 1. **内核边界**：采用 `supercompare_core.dll` + 冻结的 `kernel_api`（推荐，改动最小），
    还是一步到位做 C ABI（更硬，但要把 core 全部包一层，代价 ×2）？
+   > 已定（2026-12-11，实施时改选）：**引擎静态链接进界面模块**，不单独做 `core.dll`。
+   > 理由见 §4.1：`std::string`/容器/异常不出模块边界，风险最低；代价是引擎修复也走界面包，
+   > 但界面包只有 1.26 MB。
 2. **安装形态**：per-user zip 安装（推荐，免管理员、更新简单）还是 MSI/Inno Setup（M4b 原计划）？
    两者不冲突，但顺序建议先 zip。
 3. **托管与签名**：GitHub Releases + Ed25519（推荐）还是自有服务器？签名私钥由谁保管？
@@ -639,23 +639,24 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 版本单一来源 | ✅ 2026-12-10 | CMake 从 `version.hpp` 读版本；`main.cpp` 改用 `sc::version()`；4 处硬编码的窗口标题改用 `sc::version_string()` |
+| 版本单一来源 | ✅ 2026-12-10 | CMake 从 `version.hpp` 读版本；`version.hpp` 改为 header-only；4 处硬编码的窗口标题改用 `sc::version_string()` |
 | 样式表外置 | ✅ 2026-12-10 | `src/ui-pack/theme/base.qss`；磁盘优先、内置回退；删除了 C++ 里的内置字符串 |
-| 构建期复制 ui-pack | ✅ | `src/ui/CMakeLists.txt` 的 POST_BUILD 镜像，开发构建即模拟打包布局 |
-| 诊断入口 | ✅ | `supercompare-ui --diagnose`（现在逐条列出每个 pack 文件的实际来源） |
-| 图标 / 法律文本 / 翻译外置 | ✅ 2026-12-11 | 统一走 `packCandidates()`；图标与样式表在 `src/ui-pack/`，法律文本仍以仓库根为正本、打包时进 `ui-pack/legal/`；i18n 只留装载点（字符串尚未 `tr()`） |
-| `package.ps1` + `latest.json` | ✅ 2026-12-11 | 产出 `dist\SuperCompare`、`full-<ver>.zip`、带 size/sha256/notes 的清单；界面模块存在时自动加 `ui-<ver>.zip` |
+| 构建期镜像 ui-pack | ✅ | POST_BUILD 复制到引导器旁，开发构建即模拟打包布局 |
+| 诊断入口 | ✅ | `SuperCompare.exe --diagnose`（逐条列出每个 pack 文件与模块的实际来源） |
+| 图标 / 法律文本 / 翻译外置 | ✅ 2026-12-11 | 统一走 `packCandidates()`；法律文本以仓库根为正本、打包时进 `ui-pack/legal/`；i18n 只留装载点 |
+| `package.ps1` + `latest.json` | ✅ 2026-12-11 | `dist\SuperCompare`、`full-<ver>.zip`、`ui-<ver>.zip`（1.26 MB）、带 size/sha256/notes 的清单 |
+| **内核 / 界面分层** | ✅ 2026-12-11 | `SuperCompare.exe` 引导器 + `ui/<ver>/supercompare_ui.dll`（Qt 插件，引擎静态链接）；API 版本与 Qt build key 双重校验 |
 | 清单签名（Ed25519） | ⬜ | P3，`signature` 字段留空 |
-| 内核/界面分层（core.dll + Qt 插件 + 引导器） | ⬜ | P1 |
-| 更新器（检查 / 下载 / 校验 / 原子切换 / 回滚） | ⬜ | P2 |
+| 更新器（检查 / 下载 / 校验 / 原子切换 / 回滚） | ⬜ | P4 |
 
 验证方法：
 
 ```powershell
-.\build\src\ui\supercompare-ui.exe --diagnose   # 每个 pack 文件应指向磁盘副本
-.\scripts\package.ps1                          # 产出 dist\packages\full-<ver>.zip + latest.json
+.\build\src\ui\SuperCompare.exe --diagnose    # 内核事实 + 模块路径 + 每个 pack 文件来源
+.\scripts\package.ps1                         # 产出 dist\packages\{full,ui}-<ver>.zip + latest.json
 ```
 
-把 `build/src/ui/ui-pack` 改名后再跑 `--diagnose`，每个条目应变成 `:/ui-pack/...`；改一行 QSS
-再跑，字节数变化且**不需要重新编译**；把 `latest.json` 里的 `sha256` 与 `Get-FileHash` 对比应当一致。
-这些就是"界面内容可以快速更新"的最小闭环。
+已验证：打包后的 `dist\SuperCompare\SuperCompare.exe` 从 `ui\0.19.0\` 找到模块并正常启动；
+把模块改名后引导器报 `ui-module: (none)` 并以 1 退出；把 `build/src/ui/ui-pack` 改名后每个
+pack 条目回落到 `:/ui-pack/...`；改一行 QSS 字节数变化且**不需要重新编译**；`latest.json` 里
+两个产物的 `sha256` 与 `Get-FileHash` 一致；71 个单测全过。

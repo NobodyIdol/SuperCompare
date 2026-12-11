@@ -65,14 +65,29 @@ function Get-ReleaseNotes {
 }
 
 function New-Zip {
-    # A freshly copied executable can be locked for a moment by the on-access
-    # scanner; retrying beats failing a release for it.
+    # Zip the tree with '/' separators: Compress-Archive on Windows PowerShell
+    # writes '\' entry names, which non-Windows extractors turn into file names.
+    # A freshly copied executable can also be locked for a moment by the on-access
+    # scanner, so retry instead of failing a release.
     param([string]$SourceDir, [string]$ZipPath)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $root = (Resolve-Path $SourceDir).Path
     for ($attempt = 1; $attempt -le 5; $attempt++) {
         try {
             if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-            Compress-Archive -Path (Join-Path $SourceDir '*') -DestinationPath $ZipPath `
-                -CompressionLevel Optimal
+            $zip = [System.IO.Compression.ZipFile]::Open(
+                $ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+            try {
+                Get-ChildItem $SourceDir -Recurse -File | ForEach-Object {
+                    $entry = $_.FullName.Substring($root.Length + 1) -replace '\\', '/'
+                    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                        $zip, $_.FullName, $entry,
+                        [System.IO.Compression.CompressionLevel]::Optimal)
+                }
+            } finally {
+                $zip.Dispose()
+            }
             return
         } catch {
             if ($attempt -eq 5) { throw }
@@ -125,7 +140,7 @@ if (Test-Path $packages) { Remove-Item $packages -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage, $packages | Out-Null
 
 # ---- stage the install tree ---------------------------------------------------
-$exe = Join-Path $BuildDir 'src\ui\supercompare-ui.exe'
+$exe = Join-Path $BuildDir 'src\shell\SuperCompare.exe'
 $cli = Join-Path $BuildDir 'src\cli\supercompare-cli.exe'
 foreach ($file in @($exe, $cli)) {
     if (-not (Test-Path $file)) { throw "missing $file; build the project first" }
@@ -148,25 +163,31 @@ Copy-Item (Join-Path $repo 'THIRD_PARTY_NOTICES.md') $legalStage
 $windeployqt = Join-Path $QtBin 'windeployqt.exe'
 if (-not (Test-Path $windeployqt)) { throw "windeployqt not found at $windeployqt; pass -QtBin" }
 & $windeployqt --no-translations --no-opengl-sw --no-quick-import `
-    (Join-Path $stage 'supercompare-ui.exe')
+    (Join-Path $stage 'SuperCompare.exe')
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
-# ---- split the replaceable interface out, when it is a module -----------------
-# Before the kernel/interface split the UI lives inside the executable, so there
-# is nothing to publish separately. Once supercompare_ui.dll exists, this block
-# assembles ui\<ver>\ and the packages contain a small UI artifact as well.
-$uiDir = Join-Path $BuildDir 'src\ui'
-$uiModule = Join-Path $uiDir 'supercompare_ui.dll'
+# ---- the replaceable interface ------------------------------------------------
+# The interface is a module under ui\<version>\, so a package can carry a newer
+# one without touching the launcher. The module is also published on its own in
+# ui-<version>.zip, together with the ui-pack it was built against.
+$uiModule = Join-Path $BuildDir 'src\ui\supercompare_ui.dll'
 $uiArtifacts = @()
-if (Test-Path $uiModule) {
-    $uiStage = Join-Path $stage "ui\$version"
-    New-Item -ItemType Directory -Force -Path $uiStage | Out-Null
-    Copy-Item $uiModule $uiStage
-    Copy-Item $packStage (Join-Path $uiStage 'ui-pack') -Recurse
-    $uiZip = Join-Path $packages "ui-$version.zip"
-    New-Zip -SourceDir $uiStage -ZipPath $uiZip
-    $uiArtifacts += Get-FileRecord $uiZip 'ui' $version $qtVersion $toolchain
+if (-not (Test-Path $uiModule)) {
+    throw "missing $uiModule; the build did not produce the interface module"
 }
+$moduleStage = Join-Path $stage "ui\$version"
+New-Item -ItemType Directory -Force -Path $moduleStage | Out-Null
+Copy-Item $uiModule $moduleStage
+
+$uiZipStage = Join-Path $OutDir 'ui-package'
+if (Test-Path $uiZipStage) { Remove-Item $uiZipStage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $uiZipStage | Out-Null
+Copy-Item $uiModule $uiZipStage
+Copy-Item $packStage (Join-Path $uiZipStage 'ui-pack') -Recurse
+$uiZip = Join-Path $packages "ui-$version.zip"
+New-Zip -SourceDir $uiZipStage -ZipPath $uiZip
+Remove-Item $uiZipStage -Recurse -Force
+$uiArtifacts += Get-FileRecord $uiZip 'ui' $version $qtVersion $toolchain
 
 # ---- packages and manifest ----------------------------------------------------
 $fullZip = Join-Path $packages "full-$version.zip"

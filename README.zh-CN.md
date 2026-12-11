@@ -59,7 +59,7 @@ cmake --build build
 
 ```bash
 supercompare-cli --left 路径\v1 --right 路径\v2 --list
-supercompare-ui  --left 路径\v1 --right 路径\v2
+SuperCompare.exe --left 路径\v1 --right 路径\v2
 ```
 
 `supercompare-cli --exit-code` 在两侧存在差异时返回 1，便于脚本和 CI 使用。

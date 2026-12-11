@@ -69,7 +69,7 @@ cmake --build build
 
 ```bash
 supercompare-cli --left path\to\v1 --right path\to\v2 --list
-supercompare-ui  --left path\to\v1 --right path\to\v2
+SuperCompare.exe --left path\to\v1 --right path\to\v2
 ```
 
 `supercompare-cli --exit-code` returns 1 when the trees differ, which makes it
