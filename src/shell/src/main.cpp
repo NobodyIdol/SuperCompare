@@ -9,7 +9,9 @@
 // launcher.
 
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -46,6 +48,30 @@ void report(const QString& text) {
   std::fflush(stdout);
 }
 
+/// Appends one line to `logs/update.log` next to the install.
+///
+/// A failed update is exactly the kind of thing users cannot report usefully from
+/// a dialog, so the launcher writes down what it did: the version it applied, the
+/// rollback it performed, or the reason it refused. The file rotates at 1 MB.
+void logUpdate(const QString& installRoot, const QString& line) {
+  const QString directory = installRoot + QStringLiteral("/logs");
+  if (!QDir().mkpath(directory)) {
+    return;
+  }
+  const QString path = directory + QStringLiteral("/update.log");
+  const QFileInfo info(path);
+  if (info.exists() && info.size() > 1024 * 1024) {
+    QFile::remove(path + QStringLiteral(".1"));
+    QFile::rename(path, path + QStringLiteral(".1"));
+  }
+  QFile file(path);
+  if (!file.open(QIODevice::Append | QIODevice::Text)) {
+    return;
+  }
+  const QString stamp = QDateTime::currentDateTime().toString(Qt::ISODate);
+  file.write(QStringLiteral("[%1] %2\n").arg(stamp, line).toUtf8());
+}
+
 QStringList updateSources() {
   const QString configured = qEnvironmentVariable("SUPERCOMPARE_UPDATE_SOURCE");
   if (!configured.trimmed().isEmpty()) {
@@ -79,7 +105,7 @@ QStringList uiModuleCandidates() {
 
 /// --check-update / --update-now: no window, one line of output, exit code 0
 /// when the requested state was reached.
-int runHeadless(sc::updater::Service& service, bool download) {
+int runHeadless(sc::updater::Service& service, bool download, const QString& installRoot) {
   QEventLoop loop;
   int code = 1;
   QString lastLine;
@@ -124,6 +150,7 @@ int runHeadless(sc::updater::Service& service, bool download) {
   loop.exec();
 
   report(lastLine + QStringLiteral("\n"));
+  logUpdate(installRoot, lastLine);
   return code;
 }
 
@@ -146,14 +173,18 @@ int main(int argc, char** argv) {
   // never confirmed itself is rolled back first.
   const sc::updater::StartupReport startup = sc::updater::prepareStartup(installRoot);
   if (startup.applied) {
-    report(QStringLiteral("update: applied %1\n")
-               .arg(QString::fromStdString(startup.applied->str())));
+    const QString line = QStringLiteral("applied interface %1")
+                             .arg(QString::fromStdString(startup.applied->str()));
+    report(QStringLiteral("update: %1\n").arg(line));
+    logUpdate(installRoot, line);
   }
   if (startup.rolledBack) {
     report(QStringLiteral("update: rolled back to the previous interface\n"));
+    logUpdate(installRoot, QStringLiteral("rolled back: the previous interface did not confirm"));
   }
   if (!startup.error.isEmpty()) {
     report(QStringLiteral("update: startup problem: %1\n").arg(startup.error));
+    logUpdate(installRoot, QStringLiteral("startup problem: %1").arg(startup.error));
   }
 
   sc::updater::Service updates(installRoot, QString::fromStdString(sc::version()),
@@ -184,7 +215,7 @@ int main(int argc, char** argv) {
   }
 
   if (checkOnly || updateNow) {
-    return runHeadless(updates, updateNow);
+    return runHeadless(updates, updateNow, installRoot);
   }
 
   // The module stays loaded for as long as this loader is alive, so keep it in

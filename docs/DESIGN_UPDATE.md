@@ -653,6 +653,7 @@ Idle → Checking → UpToDate
 | 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core）；清单校验 schema、kind、api、版本区间、Qt、工具链、size、64 位 SHA-256 |
 | 更新器（下载 / 校验 / 原子切换 / 回滚） | ✅ 2026-12-11 | `Service`（检查→下载→校验→暂存）、启动期 `prepareStartup`、失败回滚；`--check-update` / `--update-now` 可脚本化验证 |
 | 界面入口 | ✅ 2026-12-11 | 帮助 › 检查更新（版本/大小/说明、进度条、重启生效） |
+| 更新日志 | ✅ 2026-12-11 | `logs/update.log`：应用/回滚/拒绝原因 + headless 结果，1 MB 轮转 |
 | 发布流水线 | ✅ 2026-12-11 | `.github/workflows/release.yml`：tag → draft Release → 上传 `full/ui/latest.json` → 发布 |
 | 自动化更新自测 | ✅ 2026-12-11 | `scripts/e2e-update.ps1` + `.github/workflows/e2e.yml`：构建两版 → 安装旧版 → 更新 → 断言内核未变 |
 | 真实 GitHub Release E2E | ⬜ | 等仓库公开；代码侧已用本地目录源跑通同一链路 |

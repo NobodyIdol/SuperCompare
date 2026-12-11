@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.21.1] — 2026-12-11
+
+Updates leave a trace.
+
+### Added
+
+- **`logs/update.log`**: the launcher appends what it did with a staged update —
+  applied a version, rolled back because the new module never confirmed itself, or
+  refused for a stated reason — and `--check-update` / `--update-now` append their
+  result. The file rotates at 1 MB, keeping one previous copy, so a failed update
+  can be diagnosed from a file the user can send instead of a screenshot.
+
 ## [0.21.0] — 2026-12-11
 
 The update loop closes: the kernel can check a feed, download the interface
