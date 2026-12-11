@@ -465,15 +465,18 @@ Idle → Checking → UpToDate
 
 ### 8.3 CI（在现有 [ci.yml](../.github/workflows/ci.yml) 基础上加 job）
 
-| Job | 内容 |
-|---|---|
-| `build` | 现状不变（三平台 + 单测） |
-| `package`（tag 触发） | Windows 打包 + 签名 + 上传 Release |
-| `e2e-update` | 构建 v0.15.0 → 安装到临时目录 → 用新 manifest 触发更新 → 断言"内核文件 SHA-256 不变、界面版本变化、About 显示正确" |
-| `e2e-rollback` | 构造坏 UI 包 → 断言自动回滚、进程仍可启动 |
+| Job | 内容 | 状态 |
+|---|---|---|
+| `build`（ci.yml） | 三平台 + 单测 | 已有 |
+| `release`（release.yml） | tag 触发：装 Qt/MinGW → 校验 tag 与 `version.hpp` 一致 → 构建 → 单测 → `package.ps1` → 先建 **draft** Release、上传全部资产、再发布 | ✅ 2026-12-11 |
+| `e2e-update` | 装旧版 → 指向新清单 → 更新 → 断言"内核 SHA-256 不变、界面版本变化" | 本地已手工跑通，CI 用例待加 |
+| `e2e-rollback` | 构造未确认安装 → 断言自动回滚、进程仍可启动 | 同上 |
 
-更新器的单元测试（Catch2，不需要网络）：semver 比较、manifest 解析/校验、签名验证、
-Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本地 `file://` 或回环 HTTP 服务器，CI 不依赖外网。**
+`release.yml` 用 draft→上传→发布 的顺序，保证 `releases/latest` 永远不会指向一份资产还没传完的清单；
+签名步骤尚未接入（清单仍是 `signature: null`）。
+
+更新器的单元测试（Catch2，不需要网络）：semver 比较、manifest 解析/校验、pending 往返、
+回滚、压缩包路径白名单。**测试全部用本地目录当源，CI 不依赖外网。**
 
 ### 8.4 托管：GitHub 够不够？
 
@@ -650,6 +653,8 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 | 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core）；清单校验 schema、kind、api、版本区间、Qt、工具链、size、64 位 SHA-256 |
 | 更新器（下载 / 校验 / 原子切换 / 回滚） | ✅ 2026-12-11 | `Service`（检查→下载→校验→暂存）、启动期 `prepareStartup`、失败回滚；`--check-update` / `--update-now` 可脚本化验证 |
 | 界面入口 | ✅ 2026-12-11 | 帮助 › 检查更新（版本/大小/说明、进度条、重启生效） |
+| 发布流水线 | ✅ 2026-12-11 | `.github/workflows/release.yml`：tag → draft Release → 上传 `full/ui/latest.json` → 发布 |
+| 真实 GitHub Release E2E | ⬜ | 等仓库公开；代码侧已用本地目录源跑通同一链路 |
 
 验证方法：
 
