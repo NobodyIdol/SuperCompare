@@ -34,6 +34,27 @@ list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 catch_discover_tests(supercompare_tests)
 
+# The language pack parser is Qt Core only, so its tests are a third binary.
+# It includes the library's internal header (language_resolve.hpp) directly: the
+# discovery order and the fallback chain are exactly the parts worth testing, and
+# they are not part of the installed surface.
+if(TARGET supercompare_i18n)
+  add_executable(supercompare_i18n_tests
+    i18n/language_pack_test.cpp
+    i18n/language_resolve_test.cpp
+    i18n/packs_test.cpp
+  )
+  target_link_libraries(supercompare_i18n_tests
+    PRIVATE SuperCompare::i18n Catch2::Catch2WithMain
+  )
+  target_include_directories(supercompare_i18n_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/i18n/src)
+  # The shipped packs are data in the source tree; the test checks them directly.
+  target_compile_definitions(supercompare_i18n_tests PRIVATE
+    SUPERCOMPARE_I18N_DIR="${CMAKE_SOURCE_DIR}/src/ui-pack/i18n")
+  catch_discover_tests(supercompare_i18n_tests)
+endif()
+
 # The updater needs Qt (JSON, later HTTP), so its tests are a second binary that
 # only exists in a Qt build.
 if(TARGET supercompare_updater)

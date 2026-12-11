@@ -66,6 +66,9 @@ endif()
 
 add_subdirectory(src/core)
 add_subdirectory(src/cli)
+# The language packs are Qt Core only and belong to neither the engine nor the
+# updater; both binaries link them so each can translate before the other exists.
+add_subdirectory(src/i18n)
 add_subdirectory(src/updater)
 
 if(SUPERCOMPARE_BUILD_UI)
