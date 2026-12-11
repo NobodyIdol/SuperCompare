@@ -1,6 +1,8 @@
 #include "theme.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFile>
 #include <QFont>
 #include <QGuiApplication>
 #include <QPalette>
@@ -206,409 +208,35 @@ QString substituteTokens(QString qss) {
   return qss;
 }
 
-/// Single source of truth for the style sheet, before token substitution.
+/// Where the style sheet template was read from; see styleSheetSource().
+QString g_styleSheetSource;
+
+/// The style sheet template, before token substitution.
+///
+/// The packaged copy under `<exe>/ui-pack/theme/base.qss` wins, so a ui-pack can
+/// restyle the whole application without rebuilding it. The copy embedded in the
+/// executable (:/ui-pack/theme/base.qss) is the fallback: a deleted or damaged
+/// pack must never leave the UI unstyled.
 QString styleSheetTemplate() {
-  return QString::fromLatin1(R"QSS(
-/* ---- base ------------------------------------------------------------ */
-QWidget {
-  background: @bg@;
-  color: @text@;
-}
-QMainWindow, QDialog, QMessageBox {
-  background: @bg@;
-}
-QWidget:disabled {
-  color: @textDisabled@;
-}
-QLabel {
-  background: transparent;
-  color: @text@;
-}
-QLabel[dim="true"] {
-  color: @textDim@;
-}
-QLabel#dropStatusLabel {
-  color: @textDim@;
-}
-QLabel#dropStatusLabel[error="true"] {
-  color: @statusDifferent@;
-}
-QToolTip {
-  background: @surface@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 4px;
-  padding: 3px 6px;
-}
+  const QString external =
+      QCoreApplication::applicationDirPath() + QStringLiteral("/ui-pack/theme/base.qss");
+  const QString embedded = QStringLiteral(":/ui-pack/theme/base.qss");
 
-/* ---- inputs ---------------------------------------------------------- */
-QLineEdit {
-  background: @surface@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 6px;
-  padding: 4px 8px;
-  min-height: 18px;
-  selection-background-color: @accent@;
-  selection-color: @onAccent@;
-}
-#toolbarDivider {
-  background: @border@;
-  margin: 6px 2px;
-}
+  for (const QString& path : {external, embedded}) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      continue;
+    }
+    const QString text = QString::fromUtf8(file.readAll());
+    if (text.trimmed().isEmpty()) {
+      continue;
+    }
+    g_styleSheetSource = path;
+    return text;
+  }
 
-QLineEdit:hover {
-  border-color: @borderStrong@;
-}
-QLineEdit:focus {
-  border-color: @accent@;
-}
-QLineEdit:disabled {
-  color: @textDisabled@;
-  background: @surfaceSunken@;
-}
-
-/* ---- buttons --------------------------------------------------------- */
-QPushButton {
-  background: @surface@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 6px;
-  padding: 5px 14px;
-  min-height: 18px;
-}
-QPushButton:hover {
-  background: @surfaceHover@;
-  border-color: @borderStrong@;
-}
-QPushButton:pressed {
-  background: @surfaceSunken@;
-}
-QPushButton:checked {
-  background: @selection@;
-  border-color: @accent@;
-}
-QPushButton:disabled {
-  color: @textDisabled@;
-  background: @surfaceSunken@;
-  border-color: @surface@;
-}
-QPushButton[accent="true"] {
-  background: @accent@;
-  color: @onAccent@;
-  border: 1px solid @accent@;
-  font-weight: 600;
-}
-QPushButton[accent="true"]:hover {
-  background: @accentHover@;
-  border-color: @accentHover@;
-}
-QPushButton[accent="true"]:pressed {
-  background: @accentPressed@;
-  border-color: @accentPressed@;
-}
-QPushButton[accent="true"]:disabled {
-  background: @surfaceSunken@;
-  border-color: @border@;
-  color: @textDisabled@;
-}
-QPushButton#swapButton {
-  padding: 4px 6px;
-  font-size: 16px;
-}
-
-/* ---- combo box ------------------------------------------------------- */
-QComboBox {
-  background: @surface@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 6px;
-  padding: 4px 8px;
-  min-height: 18px;
-}
-QComboBox:hover {
-  border-color: @borderStrong@;
-}
-QComboBox:focus {
-  border-color: @accent@;
-}
-QComboBox:disabled {
-  color: @textDisabled@;
-  background: @surfaceSunken@;
-}
-QComboBox QAbstractItemView {
-  background: @surface@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 4px;
-  padding: 4px;
-  outline: none;
-  selection-background-color: @selection@;
-  selection-color: @onSelection@;
-}
-QComboBox QAbstractItemView::item {
-  min-height: 22px;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-/* ---- check box ------------------------------------------------------- */
-QCheckBox {
-  background: transparent;
-  color: @text@;
-  spacing: 6px;
-}
-QCheckBox::indicator {
-  width: 14px;
-  height: 14px;
-  border: 1px solid @borderStrong@;
-  border-radius: 4px;
-  background: @surface@;
-}
-QCheckBox::indicator:hover {
-  border-color: @accent@;
-}
-QCheckBox::indicator:checked {
-  background: @accent@;
-  border-color: @accent@;
-}
-QCheckBox::indicator:disabled {
-  border-color: @border@;
-  background: @surfaceSunken@;
-}
-
-/* ---- tree views ------------------------------------------------------ */
-QTreeView {
-  background: @bg@;
-  alternate-background-color: @bg@;
-  color: @text@;
-  border: 1px solid @border@;
-  border-radius: 6px;
-  outline: none;
-  show-decoration-selected: 1;
-  selection-background-color: @selection@;
-  selection-color: @onSelection@;
-}
-QHeaderView {
-  background: @surface@;
-  border: none;
-}
-QHeaderView::section {
-  background: @surface@;
-  color: @textDim@;
-  border: none;
-  border-right: 1px solid @surfaceSunken@;
-  border-bottom: 1px solid @border@;
-  padding: 4px 6px;
-  font-weight: 600;
-}
-QHeaderView::section:hover {
-  background: @surfaceHover@;
-  color: @text@;
-}
-QHeaderView::section:last {
-  border-right: none;
-}
-
-/* ---- tabs ------------------------------------------------------------ */
-/* Browser-style page tabs: rounded tops, the active page merging into the
-   content below, and no frame around the pane. */
-QTabWidget::pane {
-  border: none;
-  background: @bg@;
-}
-QTabWidget::tab-bar {
-  left: 4px;
-}
-QTabBar {
-  background: transparent;
-  qproperty-drawBase: 0;
-}
-QTabBar::tab {
-  background: @surfaceSunken@;
-  color: @textDim@;
-  border: 1px solid @border@;
-  border-bottom: none;
-  border-top-left-radius: 9px;
-  border-top-right-radius: 9px;
-  padding: 6px 8px;
-  margin: 4px 2px 0px 0px;
-  min-width: 88px;
-  max-width: 220px;
-}
-QTabBar::tab:hover:!selected {
-  background: @surfaceHover@;
-  color: @text@;
-}
-QTabBar::tab:selected {
-  background: @bg@;
-  color: @text@;
-  margin-top: 2px;
-  padding-top: 8px;
-}
-QToolButton#tabCloseButton {
-  background: transparent;
-  border: none;
-  padding: 0px;
-}
-QToolButton#tabCloseButton:hover {
-  background: @selection@;
-  border-radius: 4px;
-}
-
-/* ---- splitter -------------------------------------------------------- */
-QSplitter {
-  background: transparent;
-}
-QSplitter::handle {
-  background: @surfaceSunken@;
-}
-QSplitter::handle:horizontal {
-  width: 6px;
-  margin: 0;
-  border-left: 1px solid @bg@;
-  border-right: 1px solid @bg@;
-}
-QSplitter::handle:horizontal:hover {
-  background: @borderStrong@;
-}
-QSplitter#bodySplitter::handle {
-  background: transparent;
-}
-QSplitter#bodySplitter::handle:horizontal {
-  width: 5px;
-  margin: 0;
-  border: none;
-}
-
-/* ---- detail window --------------------------------------------------- */
-QWidget#detailHeader {
-  background: @surface@;
-  border-bottom: 1px solid @border@;
-}
-QLabel#detailDivider {
-  color: @textDisabled@;
-}
-QLabel#detailBanner {
-  background: rgba(210, 153, 34, 0.12);
-  color: @statusNewer@;
-  padding: 3px 10px;
-  border-bottom: 1px solid @border@;
-}
-QLabel#detailStatus {
-  color: @textDim@;
-}
-QLabel#detailStatus[error="true"] {
-  color: @statusDifferent@;
-}
-
-/* ---- history panel --------------------------------------------------- */
-QWidget#historyPanel {
-  background: @surfaceSunken@;
-  border-left: 1px solid @border@;
-}
-QWidget#historyHeader, QWidget#historyEmptyPage, QStackedWidget#historyStack {
-  background: transparent;
-}
-QListWidget#historyList {
-  background: transparent;
-  border: none;
-  outline: none;
-}
-QListWidget#historyList::item, QListWidget#historyList::item:hover,
-QListWidget#historyList::item:selected {
-  background: transparent;
-}
-QFrame#historySeparator {
-  background: @border@;
-  border: none;
-}
-
-/* ---- recent list (start page) --------------------------------------- */
-QListWidget#recentList {
-  background: @bg@;
-  border: 1px solid @border@;
-  border-radius: 6px;
-  padding: 4px;
-  outline: none;
-}
-
-/* ---- status bar ------------------------------------------------------ */
-QStatusBar {
-  background: @surface@;
-  color: @textDim@;
-  border-top: 1px solid @border@;
-}
-QStatusBar::item {
-  border: none;
-}
-QStatusBar QLabel {
-  background: transparent;
-  color: @textDim@;
-  padding: 0 4px;
-}
-
-/* ---- progress bar ---------------------------------------------------- */
-QProgressBar {
-  background: @surfaceSunken@;
-  border: 1px solid @border@;
-  border-radius: 3px;
-  min-height: 6px;
-  max-height: 6px;
-  text-align: center;
-  color: transparent;
-}
-QProgressBar::chunk {
-  background: @accent@;
-  border-radius: 3px;
-}
-
-/* ---- scroll bars ----------------------------------------------------- */
-QScrollBar:vertical {
-  background: transparent;
-  width: 10px;
-  margin: 0;
-  border: none;
-}
-QScrollBar::handle:vertical {
-  background: @borderStrong@;
-  min-height: 24px;
-  border-radius: 5px;
-}
-QScrollBar::handle:vertical:hover {
-  background: @textDim@;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-  height: 0;
-  background: none;
-  border: none;
-}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-  background: none;
-}
-QScrollBar:horizontal {
-  background: transparent;
-  height: 10px;
-  margin: 0;
-  border: none;
-}
-QScrollBar::handle:horizontal {
-  background: @borderStrong@;
-  min-width: 24px;
-  border-radius: 5px;
-}
-QScrollBar::handle:horizontal:hover {
-  background: @textDim@;
-}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
-  width: 0;
-  background: none;
-  border: none;
-}
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-  background: none;
-}
-)QSS");
+  g_styleSheetSource = QStringLiteral("(missing)");
+  return QString();
 }
 
 ThemeMode g_currentMode = ThemeMode::Dark;
@@ -621,6 +249,8 @@ ThemeNotifier& ThemeNotifier::instance() {
 }
 
 QString styleSheet() { return substituteTokens(styleSheetTemplate()); }
+
+QString styleSheetSource() { return g_styleSheetSource; }
 
 void applyTheme(QApplication& app, ThemeMode mode) {
   const Palette& palette = paletteFor(mode);

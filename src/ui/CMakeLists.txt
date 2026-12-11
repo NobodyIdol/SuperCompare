@@ -62,6 +62,26 @@ qt_add_resources(supercompare-ui "app_resources"
     resources/appicon.ico
 )
 
+# The style sheet ships twice on purpose: embedded here as the fallback, and
+# copied next to the executable under ui-pack/ (below) so a ui-pack update can
+# restyle the application without rebuilding it. Both come from the same file,
+# so the two copies cannot drift apart.
+qt_add_resources(supercompare-ui "ui_pack_resources"
+  PREFIX "/ui-pack"
+  BASE "../ui-pack"
+  FILES
+    ../ui-pack/theme/base.qss
+)
+
+# The development build mirrors the packaged layout: the executable finds the
+# style sheet on disk and falls back to the embedded copy when it is missing.
+add_custom_command(TARGET supercompare-ui POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          "${CMAKE_CURRENT_SOURCE_DIR}/../ui-pack/theme/base.qss"
+          "$<TARGET_FILE_DIR:supercompare-ui>/ui-pack/theme/base.qss"
+  COMMENT "Mirroring ui-pack/ next to the executable"
+)
+
 target_link_libraries(supercompare-ui PRIVATE Qt6::Widgets SuperCompare::core)
 
 # A GUI subsystem binary: without this MinGW links a console application and

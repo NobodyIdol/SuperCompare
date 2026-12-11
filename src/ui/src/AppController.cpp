@@ -10,6 +10,8 @@
 #include "MainWindow.h"
 #include "StartPage.h"
 
+#include "supercompare/version.hpp"
+
 namespace sc::ui {
 
 AppController::AppController(QObject* parent)
@@ -58,7 +60,7 @@ MainWindow* AppController::openComparison(const QString& left, const QString& ri
   // The controller tracks open comparisons by destruction, so a closed window
   // must be destroyed instead of merely hidden.
   window->setAttribute(Qt::WA_DeleteOnClose, true);
-  window->setWindowTitle(QStringLiteral("SuperCompare 0.16"));
+  window->setWindowTitle(QString::fromStdString(sc::version_string()));
   window->resize(1280, 800);
   windows_.append(window);
 

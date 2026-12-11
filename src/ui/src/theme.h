@@ -78,6 +78,12 @@ inline constexpr int kMonoFontPx = 12;
 /// The complete application style sheet for the current tokens.
 QString styleSheet();
 
+/// Where the style sheet template was read from: the packaged
+/// `<exe>/ui-pack/theme/base.qss` when it exists, the embedded copy
+/// (`:/ui-pack/theme/base.qss`) otherwise, or `(missing)` when neither could be
+/// read. `--diagnose` prints it, which is also how a ui-pack update is verified.
+QString styleSheetSource();
+
 /// Applies `mode` to `app`: the Fusion style, palette, font and style sheet,
 /// then publishes the colours through the tokens and notifies the caches.
 void applyTheme(QApplication& app, ThemeMode mode);

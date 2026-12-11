@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] — 2026-12-11
+
+One version number, and a style sheet that ships beside the executable.
+
+### Added
+
+- **`--diagnose`**: prints the version, the Qt/build toolchain and which copy of
+  the ui-pack the application actually loaded, then exits without showing a
+  window. A support request can ask for that output instead of guessing which
+  build is installed.
+
+### Changed
+
+- **The version is defined once**, in `version.hpp`. CMake reads it for
+  `project(VERSION)` and the window titles, `--diagnose` and the About box all
+  use the same source, so a build cannot ship two different version numbers.
+- **The style sheet is data now**: it moved from `theme.cpp` into
+  `src/ui-pack/theme/base.qss`. The copy under `ui-pack/` next to the executable
+  wins and the embedded one is the fallback, so changing the look no longer
+  needs a rebuild — the first step towards shipping UI updates without
+  reinstalling the application.
+
 ## [0.16.0] — 2026-12-10
 
 A day theme, and a menu to switch it.

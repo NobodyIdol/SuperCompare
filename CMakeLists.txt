@@ -1,7 +1,27 @@
 cmake_minimum_required(VERSION 3.24)
 
+# The version lives in exactly one place: src/core/include/supercompare/version.hpp.
+# CMake reads it here so project(VERSION), the C++ constants that --diagnose and
+# the About box print, and the artifact names cannot drift apart.
+foreach(_sc_part Major Minor Patch)
+  string(TOUPPER "${_sc_part}" _sc_part_id)
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/include/supercompare/version.hpp"
+       _sc_line REGEX "kVersion${_sc_part}")
+  if(NOT _sc_line)
+    message(FATAL_ERROR
+      "Cannot read kVersion${_sc_part} from src/core/include/supercompare/version.hpp")
+  endif()
+  # The line is `inline constexpr int kVersionMajor{0};` — every character except
+  # the number is noise, and stripping it avoids escaping braces in a regex.
+  string(REGEX REPLACE "[^0-9]" "" _sc_number "${_sc_line}")
+  set(SUPERCOMPARE_VERSION_${_sc_part_id} "${_sc_number}")
+endforeach()
+
+set(SUPERCOMPARE_VERSION
+    "${SUPERCOMPARE_VERSION_MAJOR}.${SUPERCOMPARE_VERSION_MINOR}.${SUPERCOMPARE_VERSION_PATCH}")
+
 project(SuperCompare
-        VERSION 0.16.0
+        VERSION ${SUPERCOMPARE_VERSION}
         DESCRIPTION "File and folder comparison tool with first-class CSV/Excel support"
         LANGUAGES CXX)
 

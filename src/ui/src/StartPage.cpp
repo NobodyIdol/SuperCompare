@@ -38,6 +38,8 @@
 #include "PathPickerDialog.h"
 #include "theme.h"
 
+#include "supercompare/version.hpp"
+
 namespace sc::ui {
 namespace {
 
@@ -253,7 +255,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QStringLiteral("SuperCompare 0.16 — 开始"));
+  setWindowTitle(QString::fromStdString(sc::version_string()) + QStringLiteral(" — 开始"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();

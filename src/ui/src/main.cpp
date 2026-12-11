@@ -1,17 +1,23 @@
 #include <QApplication>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QString>
 #include <QStringList>
 #include <QStyleHints>
 
+#include <cstdio>
+
 #include "AppController.h"
 #include "theme.h"
+
+#include "supercompare/version.hpp"
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("SuperCompare"));
-  QApplication::setApplicationVersion(QStringLiteral("0.16"));
+  // The version comes from the core, which is the only place that defines it.
+  QApplication::setApplicationVersion(QString::fromStdString(sc::version()));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
   // The icon is embedded, so the window and the taskbar match the executable.
@@ -26,6 +32,32 @@ int main(int argc, char** argv) {
                        sc::ui::applySavedTheme(*qApp);
                      }
                    });
+
+  // --diagnose prints what a bug report or an update needs (version, toolchain,
+  // and which copy of the ui-pack the application really loaded) and exits
+  // without showing a window. The executable is a GUI-subsystem program, so the
+  // report goes to stdout, which is readable when it is redirected to a file.
+  if (QApplication::arguments().contains(QStringLiteral("--diagnose"))) {
+    const QString packDir = QApplication::applicationDirPath() + QStringLiteral("/ui-pack");
+    const QString stylesheet = sc::ui::styleSheetSource();
+    const qint64 styleBytes = QFileInfo(stylesheet).size();
+
+    QString report = QStringLiteral("%1\nqt: %2\nbuild: %3\napp-dir: %4\nui-pack: %5\n");
+    report = report.arg(QString::fromStdString(sc::version_string()),
+                        QString::fromLatin1(qVersion()),
+                        QString::fromStdString(sc::build_info()),
+                        QApplication::applicationDirPath(),
+                        QFileInfo(packDir).isDir() ? QStringLiteral("present")
+                                                   : QStringLiteral("absent"));
+    report += QStringLiteral("stylesheet: %1 (%2 bytes)\n")
+                  .arg(stylesheet, styleBytes < 0 ? QStringLiteral("n/a")
+                                                  : QString::number(styleBytes));
+
+    const QByteArray utf8 = report.toUtf8();
+    std::fwrite(utf8.constData(), 1, static_cast<std::size_t>(utf8.size()), stdout);
+    std::fflush(stdout);
+    return 0;
+  }
 
   // Windows are independent top-level widgets (start page + one per comparison),
   // and the controller decides when the process ends. Closing the last visible

@@ -39,6 +39,7 @@
 #include "supercompare/table/diff.hpp"
 #include "supercompare/table/types.hpp"
 #include "supercompare/text/diff.hpp"
+#include "supercompare/version.hpp"
 
 struct DetailWindow::LoadResult {
   std::unique_ptr<sc::text::TextDocument> left;
@@ -199,9 +200,10 @@ DetailWindow::DetailWindow(const QString& leftPath, const QString& rightPath,
                            const QString& displayName, QWidget* parent)
     : QWidget(parent), leftPath_(leftPath), rightPath_(rightPath), displayName_(displayName) {
   setAttribute(Qt::WA_DeleteOnClose);
+  const QString product = QString::fromStdString(sc::version_string());
   setWindowTitle(displayName_.isEmpty()
-                     ? QStringLiteral("SuperCompare 0.16")
-                     : QStringLiteral("%1 \u2014 SuperCompare 0.16").arg(displayName_));
+                     ? product
+                     : QStringLiteral("%1 \u2014 %2").arg(displayName_, product));
   resize(1120, 720);
   setMinimumSize(680, 420);
 
