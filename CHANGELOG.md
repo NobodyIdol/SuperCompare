@@ -135,8 +135,6 @@ One version number, and a style sheet that ships beside the executable.
 
 A day theme, and a menu to switch it.
 
-![Day theme with pale-yellow surfaces](docs/images/v0.16-light-theme.png)
-
 ### Added
 
 - **A light theme** for daytime use: warm pale-yellow surfaces, white panels and
@@ -158,8 +156,6 @@ A day theme, and a menu to switch it.
 ## [0.15.0] — 2026-12-09
 
 Detail comparisons are tabs now, like a browser.
-
-![Detail comparison in a tab](docs/images/v0.15-tabs.png)
 
 ### Changed
 
@@ -189,8 +185,6 @@ Detail comparisons are tabs now, like a browser.
 
 Recent comparisons, one shortcut away.
 
-![History panel on the right](docs/images/v0.14-history.png)
-
 ### Changed
 
 - **文件 › 对比文件…** is gone. File pairs still come from the start page's
@@ -210,8 +204,6 @@ Recent comparisons, one shortcut away.
 ## [0.13.0] — 2026-12-05
 
 One 新建对比 button, one picker, and the left side decides the type.
-
-![Explorer-style path picker](docs/images/v0.13-picker.png)
 
 ### Changed
 
@@ -240,8 +232,6 @@ One 新建对比 button, one picker, and the left side decides the type.
 
 One toolbar row instead of two.
 
-![Comparison settings and ignore rules on one strip](docs/images/v0.12-toolbar.png)
-
 ### Changed
 
 - **忽略 / 待同步 / 同步…** moved onto the row with 对比, so the window has a
@@ -253,8 +243,6 @@ One toolbar row instead of two.
 ## [0.11.0] — 2026-11-29
 
 The comparison controls moved to their own strip.
-
-![Actions above the folder paths](docs/images/v0.11-toolbar.png)
 
 ### Changed
 
@@ -269,7 +257,7 @@ The comparison controls moved to their own strip.
 
 An icon.
 
-<img src="docs/images/appicon.png" width="96" alt="SuperCompare icon">
+<img src="docs/appicon.png" width="96" alt="SuperCompare icon">
 
 ### Added
 
@@ -299,8 +287,6 @@ An icon.
 
 Compare two files directly, without wrapping them in folders first.
 
-![Comparison chooser on the start page](docs/images/v0.9-files.png)
-
 ### Added
 
 - **对比文件** on the start page: pick two files and their contents are compared
@@ -320,8 +306,6 @@ Compare two files directly, without wrapping them in folders first.
 ## [0.8.0] — 2026-11-27
 
 Legacy `.xls` workbooks.
-
-![A legacy .xls compared in the table view](docs/images/v0.8-xls.png)
 
 ### Added
 
@@ -354,8 +338,6 @@ Legacy `.xls` workbooks.
 ## [0.7.0] — 2026-11-26
 
 Keyboard shortcuts, and the license texts reachable from inside the app.
-
-![Start page with the About entry](docs/images/v0.7-help.png)
 
 ### Added
 
@@ -390,8 +372,6 @@ Keyboard shortcuts, and the license texts reachable from inside the app.
 
 Drag two folders (or two files) onto the start page to compare them.
 
-![Start page inviting a drop](docs/images/v0.6-drop.png)
-
 ### Added
 
 - **Drop target on the start page**: dropping two folders opens a folder
@@ -412,8 +392,6 @@ Drag two folders (or two files) onto the start page to compare them.
 ## [0.5.0] — 2026-11-16
 
 The start page and remembered comparisons.
-
-![Start page with recent comparisons](docs/images/v0.5-start.png)
 
 ### Added
 
@@ -442,8 +420,6 @@ The start page and remembered comparisons.
 ## [0.4.0] — 2026-11-16
 
 Table comparison — CSV and Excel files are now compared cell by cell.
-
-![Table comparison of a reordered CSV](docs/images/v0.4-table.png)
 
 ### Added
 
@@ -485,8 +461,6 @@ Table comparison — CSV and Excel files are now compared cell by cell.
 
 The detail window. Double-click a file in either pane to see its text diff.
 
-![Text diff detail window](docs/images/v0.3-detail.png)
-
 ### Added
 
 - **Text diff engine**: UTF-8 with BOM stripped, GB18030 converted when the bytes
@@ -515,8 +489,6 @@ The detail window. Double-click a file in either pane to see its text diff.
 ## [0.2.0] — 2026-11-15
 
 Sync. The tool can now actually make two trees match.
-
-![Sync column, ignore rules and the pending counter](docs/images/v0.2-sync.png)
 
 ### Added
 

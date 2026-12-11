@@ -56,3 +56,9 @@ tests/tmp/
 
 # ---- Packaged output ----
 dist/
+
+# ---- Screenshots ----
+# Product screenshots are kept out of the repository: they show the author's own
+# folders and paths. docs/appicon.png (the README logo) is the one image that is
+# published.
+docs/images/

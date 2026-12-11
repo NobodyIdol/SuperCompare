@@ -1,4 +1,4 @@
-<img src="docs/images/appicon.png" width="72" alt="SuperCompare 图标">
+<img src="docs/appicon.png" width="72" alt="SuperCompare 图标">
 
 # SuperCompare
 
@@ -7,10 +7,6 @@
 跨平台的文件与文件夹对比工具：双栏差异视图、目录树对比、键盘优先的操作流——一个专门做 diff 的桌面工具该有的样子。
 
 > **状态：pre-alpha。** 工程骨架、CI 与工具链已就绪，功能开发进行中。
-
-![v0.1 文件夹对比](docs/images/v0.1-folder-compare.png)
-
-*v0.1：左右两棵目录树——差异行红色、仅左蓝色、仅右紫色、较新琥珀色，状态栏给出计数。*
 
 ## 为什么做这个
 

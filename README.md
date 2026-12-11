@@ -1,4 +1,4 @@
-<img src="docs/images/appicon.png" width="72" alt="SuperCompare icon">
+<img src="docs/appicon.png" width="72" alt="SuperCompare icon">
 
 # SuperCompare
 
@@ -10,11 +10,6 @@ utility.
 
 > **Status: pre-alpha.** Scaffolding, CI and the toolchain are in place;
 > feature work is underway.
-
-![Folder comparison in v0.1](docs/images/v0.1-folder-compare.png)
-
-*V0.1: two folder trees side by side — differing rows in red, left-only in
-blue, right-only in purple, newer in amber, with counts in the status bar.*
 
 ## Why
 
