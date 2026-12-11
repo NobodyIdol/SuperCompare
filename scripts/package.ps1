@@ -1,0 +1,192 @@
+# Packages a Windows build the way the updater expects it.
+#
+#   .\scripts\package.ps1                 # build, stage, zip, write latest.json
+#   .\scripts\package.ps1 -SkipBuild      # reuse an existing build tree
+#   .\scripts\package.ps1 -Channel beta   # a separate feed
+#
+# Output:
+#   dist\SuperCompare\            the install tree (kernel + ui\<ver>\ once the
+#                                 interface is a separate module)
+#   dist\packages\full-<ver>.zip  everything, for a first install or a kernel bump
+#   dist\packages\ui-<ver>.zip    the replaceable interface, once it exists
+#   dist\packages\latest.json     the signed-manifest-to-be that the updater reads
+#
+# The version comes from version.hpp, the same file CMake reads, so a package can
+# never disagree with the binary about what it is.
+
+[CmdletBinding()]
+param(
+    [string]$BuildDir,
+    [string]$OutDir,
+    [string]$Channel = 'stable',
+    [string]$QtBin,
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+if (-not $BuildDir) { $BuildDir = Join-Path $repo 'build' }
+if (-not $OutDir) { $OutDir = Join-Path $repo 'dist' }
+
+function Get-Version {
+    $header = Get-Content (Join-Path $repo 'src\core\include\supercompare\version.hpp') -Raw
+    $parts = foreach ($name in 'Major', 'Minor', 'Patch') {
+        if ($header -notmatch "kVersion$name\{(\d+)\}") { throw "cannot read kVersion$name" }
+        $Matches[1]
+    }
+    ($parts -join '.')
+}
+
+function Get-QtVersion {
+    param([string]$Prefix)
+    if ($Prefix -match 'Qt[\\/](\d+\.\d+\.\d+)') { return $Matches[1] }
+    return 'unknown'
+}
+
+function Get-Toolchain {
+    param([string]$Cache)
+    $compiler = (Select-String -Path $Cache -Pattern '^CMAKE_CXX_COMPILER:STRING=(.+)$' |
+                 Select-Object -First 1).Matches.Groups[1].Value
+    if ($compiler -match 'g\+\+') { return 'mingw' }
+    if ($compiler -match 'cl\.exe') { return 'msvc' }
+    return 'unknown'
+}
+
+function Get-ReleaseNotes {
+    param([string]$Version)
+    $lines = Get-Content (Join-Path $repo 'CHANGELOG.md')
+    $start = $lines | Select-String -Pattern "^## \[$([regex]::Escape($Version))\]" | Select-Object -First 1
+    if (-not $start) { return '' }
+    for ($i = $start.LineNumber; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i].Trim()
+        if ($line -and -not $line.StartsWith('![') -and -not $line.StartsWith('#')) { return $line }
+    }
+    return ''
+}
+
+function New-Zip {
+    # A freshly copied executable can be locked for a moment by the on-access
+    # scanner; retrying beats failing a release for it.
+    param([string]$SourceDir, [string]$ZipPath)
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+            Compress-Archive -Path (Join-Path $SourceDir '*') -DestinationPath $ZipPath `
+                -CompressionLevel Optimal
+            return
+        } catch {
+            if ($attempt -eq 5) { throw }
+            Write-Host "  zip busy, retrying ($attempt/5): $($_.Exception.Message)" -ForegroundColor Yellow
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
+function Get-FileRecord {
+    param([string]$Path, [string]$Kind, [string]$Version, [string]$QtVersion, [string]$Toolchain)
+    @{
+        kind      = $Kind
+        version   = $Version
+        minKernel = $Version
+        maxKernel = $Version
+        qt        = $QtVersion
+        toolchain = $Toolchain
+        file      = Split-Path -Leaf $Path
+        size      = (Get-Item $Path).Length
+        sha256    = (Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+
+$version = Get-Version
+$cache = Join-Path $BuildDir 'CMakeCache.txt'
+if (-not (Test-Path $cache)) { throw "no CMake cache in $BuildDir; configure first or drop -SkipBuild" }
+$qtVersion = Get-QtVersion (Select-String -Path $cache -Pattern '^Qt6_DIR:PATH=(.+)$' |
+                            Select-Object -First 1).Matches.Groups[1].Value
+$toolchain = Get-Toolchain $cache
+if (-not $QtBin) {
+    # Qt6_DIR is <kit>\lib\cmake\Qt6; walk up to the kit root and use its bin.
+    $qt6Dir = (Select-String -Path $cache -Pattern '^Qt6_DIR:PATH=(.+)$' |
+               Select-Object -First 1).Matches.Groups[1].Value
+    $kitRoot = Split-Path (Split-Path (Split-Path $qt6Dir))
+    $QtBin = Join-Path $kitRoot 'bin'
+}
+
+Write-Host "SuperCompare $version  (Qt $qtVersion, $toolchain)" -ForegroundColor Cyan
+
+if (-not $SkipBuild) {
+    & cmake --build $BuildDir
+    if ($LASTEXITCODE -ne 0) { throw "build failed" }
+}
+
+$stage = Join-Path $OutDir 'SuperCompare'
+$packages = Join-Path $OutDir 'packages'
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+if (Test-Path $packages) { Remove-Item $packages -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $stage, $packages | Out-Null
+
+# ---- stage the install tree ---------------------------------------------------
+$exe = Join-Path $BuildDir 'src\ui\supercompare-ui.exe'
+$cli = Join-Path $BuildDir 'src\cli\supercompare-cli.exe'
+foreach ($file in @($exe, $cli)) {
+    if (-not (Test-Path $file)) { throw "missing $file; build the project first" }
+    Copy-Item $file $stage
+}
+Copy-Item (Join-Path $repo 'LICENSE') $stage
+Copy-Item (Join-Path $repo 'NOTICE') $stage
+Copy-Item (Join-Path $repo 'THIRD_PARTY_NOTICES.md') $stage
+
+# The ui-pack is the replaceable part; it must not pick up build-tree strays.
+$packSource = Join-Path $repo 'src\ui-pack'
+$packStage = Join-Path $stage 'ui-pack'
+Copy-Item $packSource $packStage -Recurse
+$legalStage = Join-Path $packStage 'legal'
+New-Item -ItemType Directory -Force -Path $legalStage | Out-Null
+Copy-Item (Join-Path $repo 'LICENSE') $legalStage
+Copy-Item (Join-Path $repo 'NOTICE') $legalStage
+Copy-Item (Join-Path $repo 'THIRD_PARTY_NOTICES.md') $legalStage
+
+$windeployqt = Join-Path $QtBin 'windeployqt.exe'
+if (-not (Test-Path $windeployqt)) { throw "windeployqt not found at $windeployqt; pass -QtBin" }
+& $windeployqt --no-translations --no-opengl-sw --no-quick-import `
+    (Join-Path $stage 'supercompare-ui.exe')
+if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+# ---- split the replaceable interface out, when it is a module -----------------
+# Before the kernel/interface split the UI lives inside the executable, so there
+# is nothing to publish separately. Once supercompare_ui.dll exists, this block
+# assembles ui\<ver>\ and the packages contain a small UI artifact as well.
+$uiDir = Join-Path $BuildDir 'src\ui'
+$uiModule = Join-Path $uiDir 'supercompare_ui.dll'
+$uiArtifacts = @()
+if (Test-Path $uiModule) {
+    $uiStage = Join-Path $stage "ui\$version"
+    New-Item -ItemType Directory -Force -Path $uiStage | Out-Null
+    Copy-Item $uiModule $uiStage
+    Copy-Item $packStage (Join-Path $uiStage 'ui-pack') -Recurse
+    $uiZip = Join-Path $packages "ui-$version.zip"
+    New-Zip -SourceDir $uiStage -ZipPath $uiZip
+    $uiArtifacts += Get-FileRecord $uiZip 'ui' $version $qtVersion $toolchain
+}
+
+# ---- packages and manifest ----------------------------------------------------
+$fullZip = Join-Path $packages "full-$version.zip"
+New-Zip -SourceDir $stage -ZipPath $fullZip
+
+$artifacts = @(Get-FileRecord $fullZip 'full' $version $qtVersion $toolchain) + $uiArtifacts
+
+$manifest = [ordered]@{
+    schema    = 1
+    generated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    channel   = $Channel
+    kernel    = [ordered]@{ version = $version; api = 1 }
+    artifacts = $artifacts
+    notes     = Get-ReleaseNotes $version
+    signature = $null   # signing lands with the updater; see docs/DESIGN_UPDATE.md
+}
+$manifest | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $packages 'latest.json') -Encoding UTF8
+
+Write-Host ''
+Write-Host "install tree : $stage" -ForegroundColor Green
+Get-ChildItem $packages | ForEach-Object {
+    '{0,-22} {1,10:N0} bytes' -f $_.Name, $_.Length
+}

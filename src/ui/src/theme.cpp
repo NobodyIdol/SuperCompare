@@ -1,7 +1,6 @@
 #include "theme.h"
 
 #include <QApplication>
-#include <QCoreApplication>
 #include <QFile>
 #include <QFont>
 #include <QGuiApplication>
@@ -14,6 +13,8 @@
 #include <QtGlobal>
 
 #include <algorithm>
+
+#include "pack.h"
 
 namespace sc::ui {
 namespace {
@@ -213,16 +214,11 @@ QString g_styleSheetSource;
 
 /// The style sheet template, before token substitution.
 ///
-/// The packaged copy under `<exe>/ui-pack/theme/base.qss` wins, so a ui-pack can
-/// restyle the whole application without rebuilding it. The copy embedded in the
-/// executable (:/ui-pack/theme/base.qss) is the fallback: a deleted or damaged
+/// It is read through the ui-pack resolver, so the packaged copy next to the
+/// executable wins and the embedded copy is the fallback. A deleted or damaged
 /// pack must never leave the UI unstyled.
 QString styleSheetTemplate() {
-  const QString external =
-      QCoreApplication::applicationDirPath() + QStringLiteral("/ui-pack/theme/base.qss");
-  const QString embedded = QStringLiteral(":/ui-pack/theme/base.qss");
-
-  for (const QString& path : {external, embedded}) {
+  for (const QString& path : packCandidates(QStringLiteral("theme/base.qss"))) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
       continue;

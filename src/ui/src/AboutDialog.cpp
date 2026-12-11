@@ -15,32 +15,33 @@
 
 #include <string>
 
+#include "pack.h"
+
 #include "supercompare/version.hpp"
 
 namespace {
 
-/// Reads one embedded legal text. A missing resource is a build problem, not a
-/// crash: the message is shown in place of the text.
-QString readEmbedded(const QString& resource) {
-  QFile file(resource);
-  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    return QStringLiteral("[无法读取内置文本 %1：%2]\n\n"
-                          "许可文本应在构建时通过 qt_add_resources 嵌入可执行文件。")
-        .arg(resource, file.errorString());
+/// Reads one pack file. The packaged copy next to the executable wins over the
+/// embedded one; a missing file is a packaging problem, not a crash, so the
+/// message is shown in place of the text.
+QString readPackText(const QString& relative) {
+  const QByteArray data = sc::ui::packFile(relative);
+  if (data.isEmpty()) {
+    return QStringLiteral("[无法读取 %1]\n\n"
+                          "该文本应随安装包位于 ui-pack/%1，或以回退副本内置于可执行文件。")
+        .arg(relative);
   }
-  const QByteArray data = file.readAll();
-  file.close();
   return QString::fromUtf8(data);
 }
 
-/// Concatenates the given resources, one section per file, with the file name
-/// as a heading so a combined notice stays attributable.
-QString legalSections(const QStringList& resources) {
+/// Concatenates the given pack files, one section per file, with the file name as
+/// a heading so a combined notice stays attributable.
+QString legalSections(const QStringList& files) {
   QStringList sections;
-  sections.reserve(resources.size());
-  for (const QString& resource : resources) {
-    const QString name = QFileInfo(resource).fileName();
-    sections.append(QStringLiteral("== %1 ==\n\n%2").arg(name, readEmbedded(resource)));
+  sections.reserve(files.size());
+  for (const QString& file : files) {
+    const QString name = QFileInfo(file).fileName();
+    sections.append(QStringLiteral("== %1 ==\n\n%2").arg(name, readPackText(file)));
   }
   return sections.join(QStringLiteral("\n\n"));
 }
@@ -62,7 +63,10 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
   // Product name and version both come from the core, so the About box cannot
   // claim a version the binary does not have.
   auto* mark = new QLabel(this);
-  mark->setPixmap(QIcon(QStringLiteral(":/app/appicon.png")).pixmap(56, 56));
+  const QString iconPath = sc::ui::packPath(QStringLiteral("icons/appicon.png"));
+  if (!iconPath.isEmpty()) {
+    mark->setPixmap(QIcon(iconPath).pixmap(56, 56));
+  }
   mark->setFixedSize(56, 56);
   layout->addWidget(mark);
 
@@ -128,12 +132,12 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
   layout->addLayout(buttons);
 
   connect(licenceButton, &QPushButton::clicked, this, [this]() {
-    showLegalText(QStringLiteral("Apache License 2.0"), {QStringLiteral(":/legal/LICENSE")});
+    showLegalText(QStringLiteral("Apache License 2.0"), {QStringLiteral("legal/LICENSE")});
   });
   connect(thirdPartyButton, &QPushButton::clicked, this, [this]() {
     showLegalText(QStringLiteral("第三方声明"),
-                  {QStringLiteral(":/legal/NOTICE"),
-                   QStringLiteral(":/legal/THIRD_PARTY_NOTICES.md")});
+                  {QStringLiteral("legal/NOTICE"),
+                   QStringLiteral("legal/THIRD_PARTY_NOTICES.md")});
   });
   connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
 }

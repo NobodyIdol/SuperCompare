@@ -389,34 +389,37 @@ Idle → Checking → UpToDate
 
 ## 7. 兼容、回滚与数据
 
-### 7.1 manifest schema（草案）
+### 7.1 manifest schema
+
+`scripts/package.ps1` 生成的就是下面这个结构（签名字段暂时是 `null`，P3 接签名）：
 
 ```json
 {
   "schema": 1,
-  "generated": "2026-12-10T12:00:00Z",
+  "generated": "2026-12-11T02:28:32Z",
   "channel": "stable",
-  "kernel": { "version": "0.16.0", "api": 1, "minApi": 1 },
-  "ui": {
-    "version": "0.16.0",
-    "api": 1,
-    "minKernel": "0.15.0",
-    "maxKernel": "0.16.99",
-    "qt": "6.8.3",
-    "toolchain": "mingw13.1",
-    "artifacts": [
-      { "name": "supercompare_ui-0.16.0.zip",
-        "size": 1673210,
-        "sha256": "…",
-        "url": "https://…/supercompare_ui-0.16.0.zip" }
-    ]
-  },
-  "notes": "0.16.0：页签支持拖拽、表格列宽记忆。",
-  "signature": "ed25519:…"
+  "kernel": { "version": "0.18.0", "api": 1 },
+  "artifacts": [
+    { "kind": "full", "version": "0.18.0",
+      "minKernel": "0.18.0", "maxKernel": "0.18.0",
+      "qt": "6.8.3", "toolchain": "mingw",
+      "file": "full-0.18.0.zip", "size": 17575149,
+      "sha256": "a89069e1…" },
+    { "kind": "ui", "version": "0.18.0",
+      "minKernel": "0.18.0", "maxKernel": "0.18.99",
+      "qt": "6.8.3", "toolchain": "mingw",
+      "file": "ui-0.18.0.zip", "size": 1673210,
+      "sha256": "…" }
+  ],
+  "notes": "One version number, and a style sheet that ships beside the executable.",
+  "signature": null
 }
 ```
 
-`notes` 可直接取 `CHANGELOG.md` 对应小节的前两句，避免维护两份更新说明。
+- `kind` 区分**内核整包**和**界面包**；脚本在界面模块还不存在时不产出 `ui` 条目。
+- `sha256` / `size` 由脚本当场计算，客户端下载后逐字节校验。
+- `notes` 直接取 `CHANGELOG.md` 对应版本的标题句，避免维护两份更新说明。
+- `file` 是相对名，客户端用 `sources` 前缀拼出真实 URL，换镜像不用改清单。
 
 ### 7.2 兼容矩阵
 
@@ -638,18 +641,21 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 |---|---|---|
 | 版本单一来源 | ✅ 2026-12-10 | CMake 从 `version.hpp` 读版本；`main.cpp` 改用 `sc::version()`；4 处硬编码的窗口标题改用 `sc::version_string()` |
 | 样式表外置 | ✅ 2026-12-10 | `src/ui-pack/theme/base.qss`；磁盘优先、内置回退；删除了 C++ 里的内置字符串 |
-| 构建期复制 ui-pack | ✅ | `src/ui/CMakeLists.txt` 的 POST_BUILD `copy_if_different`，开发构建即模拟打包布局 |
-| 诊断入口 | ✅ | `supercompare-ui --diagnose` |
-| 图标 / 法律文本 / 翻译外置 | ⬜ | 复用同一解析器 |
-| `package.ps1`、`latest.json`、签名 | ⬜ | P3 |
+| 构建期复制 ui-pack | ✅ | `src/ui/CMakeLists.txt` 的 POST_BUILD 镜像，开发构建即模拟打包布局 |
+| 诊断入口 | ✅ | `supercompare-ui --diagnose`（现在逐条列出每个 pack 文件的实际来源） |
+| 图标 / 法律文本 / 翻译外置 | ✅ 2026-12-11 | 统一走 `packCandidates()`；图标与样式表在 `src/ui-pack/`，法律文本仍以仓库根为正本、打包时进 `ui-pack/legal/`；i18n 只留装载点（字符串尚未 `tr()`） |
+| `package.ps1` + `latest.json` | ✅ 2026-12-11 | 产出 `dist\SuperCompare`、`full-<ver>.zip`、带 size/sha256/notes 的清单；界面模块存在时自动加 `ui-<ver>.zip` |
+| 清单签名（Ed25519） | ⬜ | P3，`signature` 字段留空 |
 | 内核/界面分层（core.dll + Qt 插件 + 引导器） | ⬜ | P1 |
 | 更新器（检查 / 下载 / 校验 / 原子切换 / 回滚） | ⬜ | P2 |
 
 验证方法：
 
 ```powershell
-.\build\src\ui\supercompare-ui.exe --diagnose
+.\build\src\ui\supercompare-ui.exe --diagnose   # 每个 pack 文件应指向磁盘副本
+.\scripts\package.ps1                          # 产出 dist\packages\full-<ver>.zip + latest.json
 ```
 
-把 `build/src/ui/ui-pack` 改名后再跑，`stylesheet` 应变成 `:/ui-pack/theme/base.qss`；改一行 QSS
-再跑，字节数变化且**不需要重新编译**——这就是"界面内容可以快速更新"的最小闭环。
+把 `build/src/ui/ui-pack` 改名后再跑 `--diagnose`，每个条目应变成 `:/ui-pack/...`；改一行 QSS
+再跑，字节数变化且**不需要重新编译**；把 `latest.json` 里的 `sha256` 与 `Get-FileHash` 对比应当一致。
+这些就是"界面内容可以快速更新"的最小闭环。

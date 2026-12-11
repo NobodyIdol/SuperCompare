@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] — 2026-12-11
+
+The replaceable part of the installation is a real directory now, and a script
+turns a build into something an updater can hand out.
+
+### Added
+
+- **The ui-pack carries the icons and the legal texts**, not just the style
+  sheet. Icons, the Apache-2.0 text, the NOTICE and the third-party inventory all
+  resolve the same way: the copy under `<exe>/ui-pack/` wins, the copy embedded in
+  the executable is the fallback. Replacing the pack changes what the application
+  shows without a rebuild. The executable's own icon is the one exception,
+  because Windows resolves it at link time.
+- **A translation hook**: a ui-pack may ship `i18n/<locale>.qm` and the
+  application installs it at startup. Nothing is translatable yet — the strings
+  are still literals — so this is the slot they will move into.
+- **`--diagnose` lists every pack file it resolved**, so "the pack took effect"
+  can be checked with one command.
+- **`scripts/package.ps1`** stages the install tree (`dist\SuperCompare`), runs
+  `windeployqt`, and writes `full-<version>.zip` plus a `latest.json` feed with
+  the schema, size and SHA-256 of every artifact and the release notes taken from
+  this file. Signing is the only piece still missing.
+
 ## [0.17.0] — 2026-12-11
 
 One version number, and a style sheet that ships beside the executable.

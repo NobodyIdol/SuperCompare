@@ -36,11 +36,27 @@ qt_add_executable(supercompare-ui
   src/ShortcutsDialog.h
   src/theme.cpp
   src/theme.h
+  src/pack.cpp
+  src/pack.h
 )
 
-# Legal texts embedded under :/legal/ for the About dialog.
-qt_add_resources(supercompare-ui "legal_resources"
-  PREFIX "/legal"
+# The ui-pack ships twice on purpose: embedded here as the fallback, and mirrored
+# next to the executable (below) as the replaceable copy, so a pack update can
+# change the look of the application without rebuilding it. Both copies come from
+# the same files, so they cannot drift apart.
+qt_add_resources(supercompare-ui "ui_pack_resources"
+  PREFIX "/ui-pack"
+  BASE "../ui-pack"
+  FILES
+    ../ui-pack/theme/base.qss
+    ../ui-pack/icons/appicon.png
+)
+
+# The legal texts stay at the repository root — they are the evidence the license
+# asks for — but they are embedded under /ui-pack/legal/ so that every pack file
+# resolves through the same rule: packaged copy first, embedded copy second.
+qt_add_resources(supercompare-ui "ui_pack_legal_resources"
+  PREFIX "/ui-pack/legal"
   BASE "../../"
   FILES
     ../../LICENSE
@@ -49,40 +65,33 @@ qt_add_resources(supercompare-ui "legal_resources"
 )
 
 # Application icon: the .ico goes into the executable's resources so Explorer and
-# the taskbar show it, the PNG is what Qt draws in the window and title bar.
+# the taskbar show it; that one cannot be replaced by a pack. The PNG is what Qt
+# draws in the window and title bar, and it comes from the pack.
 if(WIN32)
   target_sources(supercompare-ui PRIVATE app.rc)
 endif()
 
-qt_add_resources(supercompare-ui "app_resources"
-  PREFIX "/app"
-  BASE "resources"
-  FILES
-    resources/appicon.png
-    resources/appicon.ico
-)
-
-# The style sheet ships twice on purpose: embedded here as the fallback, and
-# copied next to the executable under ui-pack/ (below) so a ui-pack update can
-# restyle the application without rebuilding it. Both come from the same file,
-# so the two copies cannot drift apart.
-qt_add_resources(supercompare-ui "ui_pack_resources"
-  PREFIX "/ui-pack"
-  BASE "../ui-pack"
-  FILES
-    ../ui-pack/theme/base.qss
-)
-
 # The development build mirrors the packaged layout: the executable finds the
-# style sheet on disk and falls back to the embedded copy when it is missing.
+# pack on disk and falls back to the embedded copy when it is missing.
 add_custom_command(TARGET supercompare-ui POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_CURRENT_SOURCE_DIR}/../ui-pack"
+          "$<TARGET_FILE_DIR:supercompare-ui>/ui-pack"
+  COMMAND ${CMAKE_COMMAND} -E make_directory
+          "$<TARGET_FILE_DIR:supercompare-ui>/ui-pack/legal"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          "${CMAKE_CURRENT_SOURCE_DIR}/../ui-pack/theme/base.qss"
-          "$<TARGET_FILE_DIR:supercompare-ui>/ui-pack/theme/base.qss"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../../LICENSE"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../../NOTICE"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../../THIRD_PARTY_NOTICES.md"
+          "$<TARGET_FILE_DIR:supercompare-ui>/ui-pack/legal"
   COMMENT "Mirroring ui-pack/ next to the executable"
 )
 
 target_link_libraries(supercompare-ui PRIVATE Qt6::Widgets SuperCompare::core)
+
+# The project has no .ui files. Turning AUTOUIC off also keeps a future `ui_*.h`
+# header from being mistaken for a generated form header.
+set_target_properties(supercompare-ui PROPERTIES AUTOUIC OFF)
 
 # A GUI subsystem binary: without this MinGW links a console application and
 # Windows opens a black window behind the app. The CLI stays a console tool.

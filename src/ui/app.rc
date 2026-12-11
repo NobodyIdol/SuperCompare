@@ -1,4 +1,6 @@
-// The icon Explorer and the taskbar show for the executable itself.
+// The icon Explorer and the taskbar show for the executable itself. It has to be
+// resolved at link time, so it is the one icon a ui-pack cannot replace; the
+// window icon the application draws comes from the pack (see main.cpp).
 #include <windows.h>
 
-IDI_APPICON ICON "resources/appicon.ico"
+IDI_APPICON ICON "../ui-pack/icons/appicon.ico"
