@@ -20,6 +20,10 @@ param(
     [string]$OutDir,
     [string]$Channel = 'stable',
     [string]$QtBin,
+    # RSA private key (PEM) that signs latest.json. Without it the feed is
+    # unsigned, and a shipped launcher refuses an unsigned feed on purpose.
+    [string]$SigningKey,
+    [string]$OpenSsl = 'openssl',
     [switch]$SkipBuild
 )
 
@@ -216,7 +220,34 @@ $manifest = [ordered]@{
     notes     = Get-ReleaseNotes $version
     signature = $null   # signing lands with the updater; see docs/DESIGN_UPDATE.md
 }
-$manifest | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $packages 'latest.json') -Encoding UTF8
+$manifestPath = Join-Path $packages 'latest.json'
+# Written without a BOM: the signature covers these exact bytes.
+[System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6),
+                               [System.Text.UTF8Encoding]::new($false))
+
+# ---- sign the feed ------------------------------------------------------------
+# The launcher refuses an unsigned feed, so a release needs this. Signing happens
+# here rather than in the app: the private key never ships.
+$signaturePath = Join-Path $packages 'latest.json.sig'
+if (Test-Path $signaturePath) { Remove-Item $signaturePath -Force }
+if ($SigningKey) {
+    if (-not (Test-Path $SigningKey)) { throw "signing key not found: $SigningKey" }
+    $opensslExe = (Get-Command $OpenSsl -ErrorAction SilentlyContinue).Source
+    if (-not $opensslExe -and (Test-Path 'D:\Program Files\Git\usr\bin\openssl.exe')) {
+        $opensslExe = 'D:\Program Files\Git\usr\bin\openssl.exe'
+    }
+    if (-not $opensslExe) { throw "openssl not found; pass -OpenSsl <path>" }
+
+    $rawSignature = Join-Path $packages 'latest.json.sig.bin'
+    & $opensslExe dgst -sha256 -sign $SigningKey -out $rawSignature $manifestPath
+    if ($LASTEXITCODE -ne 0) { throw "openssl dgst failed" }
+    $encoded = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($rawSignature))
+    [System.IO.File]::WriteAllText($signaturePath, $encoded, [System.Text.UTF8Encoding]::new($false))
+    Remove-Item $rawSignature -Force
+    Write-Host "signed       : latest.json.sig" -ForegroundColor Green
+} else {
+    Write-Warning 'feed is unsigned; a shipped launcher will refuse it (pass -SigningKey)'
+}
 
 Write-Host ''
 Write-Host "install tree : $stage" -ForegroundColor Green

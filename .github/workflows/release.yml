@@ -65,7 +65,19 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: ./scripts/package.ps1 -SkipBuild -QtBin D:/Qt/6.8.3/mingw_64/bin
+        env:
+          # The launcher refuses an unsigned feed, so a release without this secret
+          # must not happen: the build stops instead of publishing something users
+          # cannot update from.
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if (-not $env:SIGNING_KEY) {
+            throw "the SIGNING_KEY secret is not set; refusing to publish an unsigned feed"
+          }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'signing.key'
+          [System.IO.File]::WriteAllText($keyPath, $env:SIGNING_KEY,
+                                         [System.Text.UTF8Encoding]::new($false))
+          ./scripts/package.ps1 -SkipBuild -QtBin D:/Qt/6.8.3/mingw_64/bin -SigningKey $keyPath
 
       - name: Publish the release
         shell: pwsh
@@ -78,6 +90,7 @@ jobs:
             # Draft first: the feed must never be visible before its artifacts.
             gh release create $tag --draft --title "SuperCompare $tag" --generate-notes
           }
-          gh release upload $tag dist/packages/full-*.zip dist/packages/ui-*.zip dist/packages/latest.json --clobber
+          $assets = Get-ChildItem dist/packages -File | ForEach-Object { $_.FullName }
+          gh release upload $tag @assets --clobber
           gh release edit $tag --draft=false
-          Write-Host "published $tag"
+          Write-Host "published $tag with $($assets.Count) assets"

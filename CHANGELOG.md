@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] — 2026-12-11
+
+The update feed is signed.
+
+### Security
+
+- **`latest.json` is signed with RSA-3072 / PKCS#1 v1.5 (SHA-256)** and the
+  launcher verifies it with Windows CNG before reading a single field — the
+  repository carries no cryptography of its own. A feed without a signature, or
+  with one that does not match, is refused with a clear message instead of being
+  downloaded. `SUPERCOMPARE_ALLOW_UNSIGNED_FEED=1` exists for local development
+  and is never set by a shipped build.
+- `scripts/make-signing-key.ps1` generates the key pair: the private key stays
+  outside the repository (GitHub secret `SIGNING_KEY`), the public key is
+  compiled into the launcher. Rotating it means shipping a new launcher, so the
+  private key must be backed up.
+- The release workflow refuses to publish when the secret is missing, so an
+  unsigned feed cannot be released by accident.
+
+### Changed
+
+- `package.ps1` takes `-SigningKey` and writes `latest.json.sig`; the release
+  uploads every file in `dist/packages` instead of a fixed list.
+
 ## [0.21.1] — 2026-12-11
 
 Updates leave a trace.

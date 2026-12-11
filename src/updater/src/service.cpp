@@ -11,6 +11,7 @@
 #include <QTimer>
 
 #include "supercompare/updater/install.hpp"
+#include "supercompare/updater/signature.hpp"
 
 namespace sc::updater {
 namespace {
@@ -145,8 +146,52 @@ void Service::onManifestFinished(QNetworkReply* reply) {
     return;
   }
 
+  manifestBytes_ = reply->readAll();
+
+  // Development builds may point at an unsigned local directory; a shipped build
+  // must not, because an unsigned manifest is what an attacker would serve.
+  if (qEnvironmentVariableIsSet("SUPERCOMPARE_ALLOW_UNSIGNED_FEED")) {
+    acceptManifest();
+    return;
+  }
+  fetchSignature();
+}
+
+void Service::fetchSignature() {
+  const QUrl url = joinSource(sourceUrl(sourceIndex_), QStringLiteral("latest.json.sig"));
+  QNetworkRequest request(url);
+  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                       QNetworkRequest::NoLessSafeRedirectPolicy);
+  reply_ = network_->get(request);
+  timeout_->start(kTimeoutMs);
+  connect(reply_, &QNetworkReply::finished, this, [this]() { onSignatureFinished(reply_); });
+}
+
+void Service::onSignatureFinished(QNetworkReply* reply) {
+  timeout_->stop();
+  if (reply_ != reply) {
+    return;
+  }
+  reply_ = nullptr;
+  reply->deleteLater();
+
+  if (reply->error() != QNetworkReply::NoError) {
+    fail(QStringLiteral("更新清单没有签名，已拒绝：%1").arg(reply->errorString()));
+    return;
+  }
+
+  const QByteArray signature =
+      QByteArray::fromBase64(reply->readAll().trimmed(), QByteArray::Base64Encoding);
+  if (!verifyDetached(manifestBytes_, signature)) {
+    fail(QStringLiteral("更新清单签名无效，已拒绝"));
+    return;
+  }
+  acceptManifest();
+}
+
+void Service::acceptManifest() {
   QString error;
-  const auto manifest = Manifest::parse(reply->readAll(), &error);
+  const auto manifest = Manifest::parse(manifestBytes_, &error);
   if (!manifest) {
     fail(QStringLiteral("更新清单无效：%1").arg(error));
     return;

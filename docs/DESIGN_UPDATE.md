@@ -370,7 +370,7 @@ Idle → Checking → UpToDate
 
 | 项 | 做法 | 理由 |
 |---|---|---|
-| 信任根 | **Ed25519 签名 manifest**，公钥编译进引导器 | 服务器/CDN 被攻破也换不掉代码；不依赖 TLS 单点 |
+| 信任根 | **RSA-3072 / PKCS#1 v1.5 (SHA-256) 签名 `latest.json`**，公钥编译进引导器 | 服务器/CDN 被攻破也换不掉代码；不依赖 TLS 单点 |
 | 传输 | HTTPS（Qt 用系统证书库），不跟随跨域重定向 | 防降级/DNS 劫持 |
 | 防降级 | manifest 版本必须 > 已装版本；引导器记录历史最高版本 | 防"回滚攻击"把用户打回有漏洞版本 |
 | 防篡改 | 每个产物 SHA-256；已安装文件清单哈希 | 检测落地后的修改 |
@@ -381,6 +381,17 @@ Idle → Checking → UpToDate
 
 签名实现建议：`third-party/monocypher`（单文件、CC0/BSD-2 双许可，需登记进
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)）；私钥只放 CI Secret，**不进仓库、不进产物**。
+
+> **实现（2026-12-11）**：没有引入第三方密码学代码。签名用 **RSA-3072 / PKCS#1 v1.5
+> (SHA-256)**，验签走 **Windows CNG**（`BCryptVerifySignature`，与系统验证代码签名同一个
+> provider）；CI 用 openssl 生成 `latest.json.sig`（base64）。公钥由
+> `scripts/make-signing-key.ps1` 生成为 `BCRYPT_RSAKEY_BLOB` 编进引导器，私钥只存在
+> GitHub Secret `SIGNING_KEY` 和仓库外的备份里。
+>
+> - 没有签名、或签名不匹配的清单 → **拒绝**，不会下载任何东西；
+> - `SUPERCOMPARE_ALLOW_UNSIGNED_FEED=1` 只给本地开发用（指向本地目录时）；
+> - `release.yml` 在没有 `SIGNING_KEY` 时**直接失败**，杜绝发布未签名 feed；
+> - 轮换公钥 = 发一次新内核（老内核只认老公钥），所以私钥要备份。
 
 ---
 
@@ -649,7 +660,7 @@ Idle → Checking → UpToDate
 | 图标 / 法律文本 / 翻译外置 | ✅ 2026-12-11 | 统一走 `packCandidates()`；法律文本以仓库根为正本、打包时进 `ui-pack/legal/`；i18n 只留装载点 |
 | `package.ps1` + `latest.json` | ✅ 2026-12-11 | `dist\SuperCompare`、`full-<ver>.zip`、`ui-<ver>.zip`（1.26 MB）、带 size/sha256/notes 的清单 |
 | **内核 / 界面分层** | ✅ 2026-12-11 | `SuperCompare.exe` 引导器 + `ui/<ver>/supercompare_ui.dll`（Qt 插件，引擎静态链接）；API 版本与 Qt build key 双重校验 |
-| 清单签名（Ed25519） | ⬜ | 签名私钥未配置，`signature` 仍为 null |
+| 清单签名（RSA-3072 / CNG 验签） | ✅ 2026-12-11 | `latest.json.sig` 由 CI 用 openssl 签，引导器用 Windows CNG 验；缺签名/被篡改一律拒绝，`release.yml` 无密钥直接失败 |
 | 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core）；清单校验 schema、kind、api、版本区间、Qt、工具链、size、64 位 SHA-256 |
 | 更新器（下载 / 校验 / 原子切换 / 回滚） | ✅ 2026-12-11 | `Service`（检查→下载→校验→暂存）、启动期 `prepareStartup`、失败回滚；`--check-update` / `--update-now` 可脚本化验证 |
 | 界面入口 | ✅ 2026-12-11 | 帮助 › 检查更新（版本/大小/说明、进度条、重启生效） |

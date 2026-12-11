@@ -41,6 +41,7 @@ if(TARGET supercompare_updater)
     updater/version_test.cpp
     updater/manifest_test.cpp
     updater/install_test.cpp
+    updater/signature_test.cpp
   )
   target_link_libraries(supercompare_updater_tests
     PRIVATE SuperCompare::updater Catch2::Catch2WithMain

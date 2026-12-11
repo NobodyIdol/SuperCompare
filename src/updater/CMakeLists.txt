@@ -12,6 +12,7 @@ add_library(supercompare_updater STATIC
   src/manifest.cpp
   src/install.cpp
   src/service.cpp
+  src/signature.cpp
   ${CMAKE_SOURCE_DIR}/third-party/miniz/miniz.c
 )
 
@@ -36,3 +37,9 @@ target_include_directories(supercompare_updater
 
 target_link_libraries(supercompare_updater PUBLIC Qt6::Core Qt6::Network)
 target_compile_features(supercompare_updater PUBLIC cxx_std_20)
+
+# The update signature is verified with Windows CNG, so the repository carries no
+# cryptography of its own.
+if(WIN32)
+  target_link_libraries(supercompare_updater PRIVATE bcrypt)
+endif()

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QCryptographicHash>
 #include <QObject>
 #include <QString>
@@ -50,6 +51,9 @@ class Service final : public QObject, public sc::api::IUpdateService {
   void fail(const QString& message);
   void fetchManifest();
   void onManifestFinished(QNetworkReply* reply);
+  void fetchSignature();
+  void onSignatureFinished(QNetworkReply* reply);
+  void acceptManifest();
   void startDownload();
   void onDownloadReadyRead();
   void onDownloadFinished();
@@ -72,6 +76,7 @@ class Service final : public QObject, public sc::api::IUpdateService {
 
   Callback callback_;
   sc::api::UpdateStatus status_;
+  QByteArray manifestBytes_;
   Manifest manifest_;
   Artifact selected_;
   QCryptographicHash hash_{QCryptographicHash::Sha256};
