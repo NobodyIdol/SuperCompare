@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.22.1] — 2026-12-11
+
+A mirror that answers for the manifest but not for the artifact no longer stops
+an update.
+
+### Fixed
+
+- the artifact download now falls through to the next configured source when a
+  request fails, instead of giving up on the first mirror. The manifest was
+  already retried across sources; the download was not, so a mirror that served
+  `latest.json` and then dropped `ui-<version>.zip` made the update fail even
+  though another source had it. The download restarts from the beginning so the
+  SHA-256 still covers the whole file.
+
 ## [0.22.0] — 2026-12-11
 
 The update feed is signed.

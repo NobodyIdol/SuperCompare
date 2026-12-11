@@ -298,6 +298,14 @@ void Service::onDownloadFinished() {
   }
 
   if (reply->error() != QNetworkReply::NoError) {
+    // A source that answered for the manifest can still fail for the artifact
+    // (a mirror missing the file, a reset mid-download). Try the next one before
+    // giving up, and start over so the hash covers the whole file.
+    if (sourceIndex_ + 1 < sources_.size()) {
+      ++sourceIndex_;
+      startDownload();
+      return;
+    }
     fail(QStringLiteral("下载失败：%1").arg(reply->errorString()));
     return;
   }
