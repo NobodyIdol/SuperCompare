@@ -4,6 +4,7 @@
 #include "supercompare/updater/install.hpp"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -177,6 +178,25 @@ void removeIfExists(const QString& path) {
 }
 
 }  // namespace
+
+void logUpdate(const QString& installRoot, const QString& line) {
+  const QString directory = installRoot + QStringLiteral("/logs");
+  if (!QDir().mkpath(directory)) {
+    return;
+  }
+  const QString path = directory + QStringLiteral("/update.log");
+  const QFileInfo info(path);
+  if (info.exists() && info.size() > 1024 * 1024) {
+    QFile::remove(path + QStringLiteral(".1"));
+    QFile::rename(path, path + QStringLiteral(".1"));
+  }
+  QFile file(path);
+  if (!file.open(QIODevice::Append | QIODevice::Text)) {
+    return;
+  }
+  const QString stamp = QDateTime::currentDateTime().toString(Qt::ISODate);
+  file.write(QStringLiteral("[%1] %2\n").arg(stamp, line).toUtf8());
+}
 
 QString pendingPath(const QString& installRoot) {
   return installRoot + QStringLiteral("/updates/pending.json");

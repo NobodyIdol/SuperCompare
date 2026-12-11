@@ -66,6 +66,7 @@ void Service::publish() {
 void Service::fail(const QString& message) {
   status_.phase = sc::api::UpdateStatus::Phase::Failed;
   status_.error = message;
+  logUpdate(installRoot_, QStringLiteral("check failed: %1").arg(message));
   publish();
 }
 
@@ -346,6 +347,7 @@ void Service::onDownloadFinished(QNetworkReply* reply) {
 
   status_.downloaded = received_;
   status_.phase = sc::api::UpdateStatus::Phase::Ready;
+  logUpdate(installRoot_, QStringLiteral("staged %1").arg(QString::fromStdString(selected_.version.str())));
   publish();
 }
 

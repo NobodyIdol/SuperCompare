@@ -27,6 +27,12 @@ struct StartupReport {
   QString error;
 };
 
+/// Appends one line to `logs/update.log` next to the install (1 MB rotation).
+///
+/// The updater logs there instead of in the launcher so a failure is recorded
+/// whether the update was driven from a dialog or from the command line.
+void logUpdate(const QString& installRoot, const QString& line);
+
 QString pendingPath(const QString& installRoot);
 QString currentPath(const QString& installRoot);
 

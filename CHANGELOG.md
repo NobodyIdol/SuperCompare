@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.22.3] — 2026-12-11
+
+A failed update is written down no matter how it was started.
+
+### Changed
+
+- **`logs/update.log` moved into the updater**, so a check or download that
+  fails inside 帮助 › 检查更新 is recorded too — previously only the launcher's
+  own startup and `--check-update` / `--update-now` wrote to it. A failed check
+  logs its reason, and a staged update logs the version it staged.
+
 ## [0.22.2] — 2026-12-11
 
 The first real HTTPS update crashed while downloading; this fixes it.
