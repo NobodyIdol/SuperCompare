@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] — 2026-12-11
+
+An update feed the kernel can read: what a release is, which artifact fits this
+installation, and what it must hash to.
+
+### Added
+
+- **A feed model** (`src/updater/`): `latest.json` is parsed and validated
+  strictly — schema, artifact kind, version ranges, Qt, toolchain, size and a
+  64-character SHA-256. A feed that cannot be fully understood is refused rather
+  than half-applied.
+- **Version comparison that is numeric**, so `0.9.9 < 0.10.0`, and that rejects
+  anything which is not three numbers; a qualifier cannot smuggle in a version
+  that sorts as text.
+- **Interface selection**: given the kernel version, Qt and toolchain, the
+  newest interface artifact whose kernel range matches is the one offered. A
+  module built for another Qt is never offered, because it would be refused at
+  load time anyway.
+
+### Notes
+
+- Downloading, verifying, the atomic switch and rollback are the next step; the
+  library and its tests exist so that step has a shape to fill.
+
 ## [0.19.0] — 2026-12-11
 
 The window is a plugin now: a small launcher owns the process, and everything the

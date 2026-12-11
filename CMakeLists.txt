@@ -66,6 +66,7 @@ endif()
 
 add_subdirectory(src/core)
 add_subdirectory(src/cli)
+add_subdirectory(src/updater)
 
 if(SUPERCOMPARE_BUILD_UI)
   add_subdirectory(src/ui)

@@ -33,3 +33,16 @@ target_compile_definitions(supercompare_tests PRIVATE
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 catch_discover_tests(supercompare_tests)
+
+# The updater needs Qt (JSON, later HTTP), so its tests are a second binary that
+# only exists in a Qt build.
+if(TARGET supercompare_updater)
+  add_executable(supercompare_updater_tests
+    updater/version_test.cpp
+    updater/manifest_test.cpp
+  )
+  target_link_libraries(supercompare_updater_tests
+    PRIVATE SuperCompare::updater Catch2::Catch2WithMain
+  )
+  catch_discover_tests(supercompare_updater_tests)
+endif()

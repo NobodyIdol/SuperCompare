@@ -647,7 +647,8 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 | `package.ps1` + `latest.json` | ✅ 2026-12-11 | `dist\SuperCompare`、`full-<ver>.zip`、`ui-<ver>.zip`（1.26 MB）、带 size/sha256/notes 的清单 |
 | **内核 / 界面分层** | ✅ 2026-12-11 | `SuperCompare.exe` 引导器 + `ui/<ver>/supercompare_ui.dll`（Qt 插件，引擎静态链接）；API 版本与 Qt build key 双重校验 |
 | 清单签名（Ed25519） | ⬜ | P3，`signature` 字段留空 |
-| 更新器（检查 / 下载 / 校验 / 原子切换 / 回滚） | ⬜ | P4 |
+| 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core，7 个用例）；清单校验 schema、kind、版本区间、Qt、工具链、size、64 位 SHA-256 |
+| 更新器（下载 / 校验 / 原子切换 / 回滚） | ⬜ | P4 |
 
 验证方法：
 
