@@ -16,6 +16,7 @@ namespace sc::updater {
 /// One downloadable file in the feed.
 struct Artifact {
   QString kind;  ///< "full" (a whole install) or "ui" (the interface module).
+  int api = 1;         ///< Kernel API the artifact speaks.
   Version version;
   Version minKernel;  ///< Inclusive range the artifact accepts.
   Version maxKernel;
@@ -46,8 +47,8 @@ struct Manifest {
   /// The newest interface artifact this installation can accept, or nullptr.
   /// Matching is strict on Qt and toolchain: a module for another Qt refuses to
   /// load anyway, so offering it would only produce a failed download.
-  [[nodiscard]] const Artifact* interfaceFor(const Version& kernel, const QString& qt,
-                                             const QString& toolchain) const;
+  [[nodiscard]] const Artifact* interfaceFor(const Version& kernel, int kernelApi,
+                                             const QString& qt, const QString& toolchain) const;
 };
 
 }  // namespace sc::updater

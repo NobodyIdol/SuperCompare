@@ -66,13 +66,13 @@ TEST_CASE("the newest interface the installation accepts wins", "[updater][manif
   REQUIRE(manifest.has_value());
 
   // 0.19.0 kernel: 0.20.0 needs at least 0.20.0, so 0.19.0 is the only choice.
-  const auto* pick = manifest->interfaceFor(*parseVersion("0.19.0"), QStringLiteral("6.8.3"),
+  const auto* pick = manifest->interfaceFor(*parseVersion("0.19.0"), 1, QStringLiteral("6.8.3"),
                                             QStringLiteral("mingw"));
   REQUIRE(pick != nullptr);
   REQUIRE(pick->version == *parseVersion("0.19.0"));
 
   // A newer kernel gets the newer module.
-  const auto* newer = manifest->interfaceFor(*parseVersion("0.20.5"), QStringLiteral("6.8.3"),
+  const auto* newer = manifest->interfaceFor(*parseVersion("0.20.5"), 1, QStringLiteral("6.8.3"),
                                              QStringLiteral("mingw"));
   REQUIRE(newer != nullptr);
   REQUIRE(newer->version == *parseVersion("0.20.0"));
@@ -82,9 +82,9 @@ TEST_CASE("a module for another Qt or toolchain is not offered", "[updater][mani
   const auto manifest = Manifest::parse(QByteArray(kFeed));
   REQUIRE(manifest.has_value());
 
-  REQUIRE(manifest->interfaceFor(*parseVersion("0.19.0"), QStringLiteral("6.9.0"),
+  REQUIRE(manifest->interfaceFor(*parseVersion("0.19.0"), 1, QStringLiteral("6.9.0"),
                                  QStringLiteral("mingw")) == nullptr);
-  REQUIRE(manifest->interfaceFor(*parseVersion("0.19.0"), QStringLiteral("6.8.3"),
+  REQUIRE(manifest->interfaceFor(*parseVersion("0.19.0"), 1, QStringLiteral("6.8.3"),
                                  QStringLiteral("msvc")) == nullptr);
 }
 

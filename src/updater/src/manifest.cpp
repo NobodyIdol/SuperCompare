@@ -88,6 +88,7 @@ std::optional<Manifest> Manifest::parse(const QByteArray& json, QString* error) 
     const QJsonObject object = value.toObject();
     Artifact artifact;
     artifact.kind = object.value(QStringLiteral("kind")).toString();
+    artifact.api = object.value(QStringLiteral("api")).toInt(1);
     if (artifact.kind != QStringLiteral("full") && artifact.kind != QStringLiteral("ui")) {
       fail(error, QStringLiteral("unknown artifact kind '%1'").arg(artifact.kind));
       return std::nullopt;
@@ -123,11 +124,14 @@ std::optional<Manifest> Manifest::parse(const QByteArray& json, QString* error) 
   return manifest;
 }
 
-const Artifact* Manifest::interfaceFor(const Version& kernel, const QString& qt,
+const Artifact* Manifest::interfaceFor(const Version& kernel, int kernelApi, const QString& qt,
                                        const QString& toolchain) const {
   const Artifact* best = nullptr;
   for (const Artifact& artifact : artifacts) {
     if (!artifact.isInterface()) {
+      continue;
+    }
+    if (artifact.api != kernelApi) {
       continue;
     }
     if (kernel < artifact.minKernel || artifact.maxKernel < kernel) {

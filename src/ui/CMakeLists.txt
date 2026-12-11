@@ -42,6 +42,8 @@ qt_add_library(supercompare_ui MODULE
   src/theme.h
   src/pack.cpp
   src/pack.h
+  src/update_ui.cpp
+  src/update_ui.h
 )
 
 target_include_directories(supercompare_ui PRIVATE

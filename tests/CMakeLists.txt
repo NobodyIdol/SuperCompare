@@ -40,6 +40,7 @@ if(TARGET supercompare_updater)
   add_executable(supercompare_updater_tests
     updater/version_test.cpp
     updater/manifest_test.cpp
+    updater/install_test.cpp
   )
   target_link_libraries(supercompare_updater_tests
     PRIVATE SuperCompare::updater Catch2::Catch2WithMain

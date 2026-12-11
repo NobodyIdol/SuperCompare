@@ -25,6 +25,7 @@
 #include "AppController.h"
 #include "pack.h"
 #include "theme.h"
+#include "update_ui.h"
 
 #include "supercompare/kernel_api.hpp"
 #include "supercompare/version.hpp"
@@ -107,6 +108,9 @@ int AppShellPlugin::run(const sc::api::LaunchOptions& options) {
                        sc::ui::applySavedTheme(*qApp);
                      }
                    });
+
+  // The updater lives in the kernel; the module only draws it.
+  sc::ui::setUpdateService(options.updates);
 
   if (options.diagnose) {
     reportPack();

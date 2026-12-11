@@ -65,6 +65,7 @@
 #include "HistoryPanel.h"
 #include "ShortcutsDialog.h"
 #include "theme.h"
+#include "update_ui.h"
 
 namespace {
 
@@ -768,6 +769,11 @@ void MainWindow::buildMenu() {
       QStringLiteral("显示全部快捷键 (%1)")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ShowShortcuts)));
   connect(shortcutsAction, &QAction::triggered, this, &MainWindow::showShortcuts);
+
+  auto* updateAction = helpMenu->addAction(QStringLiteral("检查更新"));
+  updateAction->setObjectName(QStringLiteral("actionCheckUpdate"));
+  updateAction->setToolTip(QStringLiteral("检查是否有新的界面更新（不重装、不换包）"));
+  connect(updateAction, &QAction::triggered, this, [this]() { sc::ui::showUpdateDialog(this); });
 
   auto* aboutAction = helpMenu->addAction(QStringLiteral("关于"));
   aboutAction->setObjectName(QStringLiteral("actionAbout"));

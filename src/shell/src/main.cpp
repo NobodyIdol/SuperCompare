@@ -3,25 +3,60 @@
 
 // The kernel launcher.
 //
-// It owns the process: argument parsing, the QApplication, the interface module
-// lookup and (from the next milestone) the update machinery. It deliberately
-// knows nothing about windows, so the interface can be replaced by a newer module
-// without shipping a new launcher.
+// It owns the process: argument parsing, the QApplication, the update machinery
+// and the interface module lookup. It deliberately knows nothing about windows,
+// so the interface can be replaced by a newer module without shipping a new
+// launcher.
 
 #include <QApplication>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QPluginLoader>
 #include <QStringList>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdio>
 
 #include "supercompare/kernel_api.hpp"
+#include "supercompare/updater/install.hpp"
+#include "supercompare/updater/service.hpp"
 #include "supercompare/version.hpp"
 
 namespace {
+
+/// The release feed. A package can point at a mirror or a local directory with
+/// SUPERCOMPARE_UPDATE_SOURCE (semicolon-separated), which is also how the
+/// end-to-end tests run offline.
+constexpr char kDefaultSource[] = "https://github.com/NobodyIdol/SuperCompare/releases/latest/download";
+
+QString toolchainName() {
+#if defined(_MSC_VER)
+  return QStringLiteral("msvc");
+#else
+  return QStringLiteral("mingw");
+#endif
+}
+
+void report(const QString& text) {
+  const QByteArray utf8 = text.toUtf8();
+  std::fwrite(utf8.constData(), 1, static_cast<std::size_t>(utf8.size()), stdout);
+  std::fflush(stdout);
+}
+
+QStringList updateSources() {
+  const QString configured = qEnvironmentVariable("SUPERCOMPARE_UPDATE_SOURCE");
+  if (!configured.trimmed().isEmpty()) {
+    QStringList sources;
+    for (const QString& part : configured.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+      sources.append(part.trimmed());
+    }
+    return sources;
+  }
+  return {QString::fromLatin1(kDefaultSource)};
+}
 
 QStringList uiModuleCandidates() {
   const QString base = QApplication::applicationDirPath();
@@ -42,10 +77,54 @@ QStringList uiModuleCandidates() {
   return candidates;
 }
 
-void report(const QString& text) {
-  const QByteArray utf8 = text.toUtf8();
-  std::fwrite(utf8.constData(), 1, static_cast<std::size_t>(utf8.size()), stdout);
-  std::fflush(stdout);
+/// --check-update / --update-now: no window, one line of output, exit code 0
+/// when the requested state was reached.
+int runHeadless(sc::updater::Service& service, bool download) {
+  QEventLoop loop;
+  int code = 1;
+  QString lastLine;
+
+  service.setStatusCallback([&](const sc::api::UpdateStatus& status) {
+    using Phase = sc::api::UpdateStatus::Phase;
+    switch (status.phase) {
+      case Phase::UpToDate:
+        lastLine = QStringLiteral("update: up-to-date");
+        code = 0;
+        loop.quit();
+        break;
+      case Phase::Available:
+        if (!download) {
+          lastLine = QStringLiteral("update: available %1 (%2 bytes)")
+                         .arg(status.version)
+                         .arg(status.total);
+          code = 0;
+          loop.quit();
+        } else {
+          service.download();
+        }
+        break;
+      case Phase::Ready:
+        lastLine = QStringLiteral("update: ready %1 (staged; applies on next start)")
+                       .arg(status.version);
+        code = 0;
+        loop.quit();
+        break;
+      case Phase::Failed:
+        lastLine = QStringLiteral("update: failed %1").arg(status.error);
+        code = 1;
+        loop.quit();
+        break;
+      default:
+        break;
+    }
+  });
+
+  QTimer::singleShot(0, &service, [&service]() { service.check(); });
+  QTimer::singleShot(120000, &loop, &QEventLoop::quit);
+  loop.exec();
+
+  report(lastLine + QStringLiteral("\n"));
+  return code;
 }
 
 }  // namespace
@@ -60,9 +139,32 @@ int main(int argc, char** argv) {
   // when the process ends, so closing the last window must not quit on its own.
   app.setQuitOnLastWindowClosed(false);
 
+  const QString installRoot = QApplication::applicationDirPath();
+
+  // Apply a staged update before the module is loaded: at this point the old
+  // module is not mapped, so its files can be moved. A previous launch that
+  // never confirmed itself is rolled back first.
+  const sc::updater::StartupReport startup = sc::updater::prepareStartup(installRoot);
+  if (startup.applied) {
+    report(QStringLiteral("update: applied %1\n")
+               .arg(QString::fromStdString(startup.applied->str())));
+  }
+  if (startup.rolledBack) {
+    report(QStringLiteral("update: rolled back to the previous interface\n"));
+  }
+  if (!startup.error.isEmpty()) {
+    report(QStringLiteral("update: startup problem: %1\n").arg(startup.error));
+  }
+
+  sc::updater::Service updates(installRoot, QString::fromStdString(sc::version()),
+                               QString::fromLatin1(qVersion()), toolchainName());
+  updates.setSources(updateSources());
+
   // --left <dir> --right <dir> opens a comparison straight away, which also makes
   // the application scriptable for smoke tests and shell integration.
   sc::api::LaunchOptions options;
+  bool checkOnly = false;
+  bool updateNow = false;
   const QStringList args = QApplication::arguments();
   for (int i = 1; i < args.size(); ++i) {
     const QString arg = args.at(i);
@@ -74,7 +176,15 @@ int main(int argc, char** argv) {
       options.openPath = args.at(++i);
     } else if (arg == QStringLiteral("--diagnose")) {
       options.diagnose = true;
+    } else if (arg == QStringLiteral("--check-update")) {
+      checkOnly = true;
+    } else if (arg == QStringLiteral("--update-now")) {
+      updateNow = true;
     }
+  }
+
+  if (checkOnly || updateNow) {
+    return runHeadless(updates, updateNow);
   }
 
   // The module stays loaded for as long as this loader is alive, so keep it in
@@ -112,15 +222,21 @@ int main(int argc, char** argv) {
     break;
   }
 
+  options.updates = &updates;
+
+  // The module loaded and matches this kernel, so the version it belongs to is
+  // known good: confirm it and drop the rollback copies. This also runs for
+  // --diagnose, otherwise the next start would treat the install as unconfirmed
+  // and roll it back.
+  sc::updater::confirmRunning(installRoot);
+
   if (options.diagnose) {
     QString text = QStringLiteral("%1\nqt: %2\nbuild: %3\napp-dir: %4\n")
                        .arg(QString::fromStdString(sc::version_string()),
                             QString::fromLatin1(qVersion()),
-                            QString::fromStdString(sc::build_info()),
-                            QApplication::applicationDirPath());
+                            QString::fromStdString(sc::build_info()), installRoot);
     text += QStringLiteral("ui-module: %1\n")
-                .arg(loadedFrom.isEmpty() ? QStringLiteral("(none)")
-                                          : loadedFrom);
+                .arg(loadedFrom.isEmpty() ? QStringLiteral("(none)") : loadedFrom);
     report(text);
     if (loadedFrom.isEmpty()) {
       return 1;
@@ -132,9 +248,8 @@ int main(int argc, char** argv) {
         QStringLiteral("找不到界面模块 supercompare_ui.dll。\n\n"
                        "安装可能不完整：请重新安装，或从官网下载完整包。\n\n"
                        "查找位置：%1")
-            .arg(QApplication::applicationDirPath());
-    report(QStringLiteral("ui module missing under %1\n")
-               .arg(QApplication::applicationDirPath()));
+            .arg(installRoot);
+    report(QStringLiteral("ui module missing under %1\n").arg(installRoot));
     if (!options.diagnose) {
       QMessageBox::critical(nullptr, QStringLiteral("SuperCompare"), message);
     }

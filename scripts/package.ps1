@@ -99,11 +99,18 @@ function New-Zip {
 
 function Get-FileRecord {
     param([string]$Path, [string]$Kind, [string]$Version, [string]$QtVersion, [string]$Toolchain)
+    # The full package replaces the kernel, so its range is itself. A module is
+    # compatible with every kernel that speaks the same API, so its range is the
+    # API's rather than the build's; the Qt build key and the API number are what
+    # actually refuse an incompatible module.
+    $minKernel = if ($Kind -eq 'ui') { '0.0.0' } else { $Version }
+    $maxKernel = if ($Kind -eq 'ui') { '9999.0.0' } else { $Version }
     @{
         kind      = $Kind
+        api       = 1
         version   = $Version
-        minKernel = $Version
-        maxKernel = $Version
+        minKernel = $minKernel
+        maxKernel = $maxKernel
         qt        = $QtVersion
         toolchain = $Toolchain
         file      = Split-Path -Leaf $Path

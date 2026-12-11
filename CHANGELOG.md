@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] — 2026-12-11
+
+The update loop closes: the kernel can check a feed, download the interface
+package, verify it, stage it, swap it in on the next start — and roll it back if
+the new module never comes up.
+
+### Added
+
+- **`--check-update` and `--update-now`**: headless entry points that print one
+  line and exit, so the loop is scriptable and testable without clicking.
+- **The kernel's updater** (`src/updater`): fetches `<source>/latest.json` from
+  the configured sources (a directory or an https URL), picks the newest module
+  this kernel can run, downloads it while hashing, verifies size and SHA-256, and
+  stages it. A source list means a mirror is a configuration change, not code.
+- **Install on the next start, with rollback**: the launcher applies a staged
+  update before the module is mapped, keeping the previous version and ui-pack
+  aside until the new module has loaded. A version that never confirms itself is
+  rolled back on the following start.
+- **帮助 › 检查更新**: shows the offered version, size and release notes,
+  downloads with a progress bar, and offers to restart when the update is staged.
+
+### Changed
+
+- `package.ps1` publishes the interface artifact with the API's version range
+  (`0.0.0`–`9999.0.0`) rather than its own build number, and records the kernel
+  `api` per artifact: compatibility is the API plus Qt's build key, not the
+  release number, so a newer module can serve an older kernel.
+
+### Notes
+
+- Signing is still missing: the feed carries `signature: null` and a download is
+  verified against the feed's SHA-256 only. Ed25519 comes before the repository
+  goes public.
+
 ## [0.20.0] — 2026-12-11
 
 An update feed the kernel can read: what a release is, which artifact fits this

@@ -28,7 +28,7 @@ set_target_properties(supercompare PROPERTIES
   OUTPUT_NAME "SuperCompare"
   WIN32_EXECUTABLE TRUE)
 
-target_link_libraries(supercompare PRIVATE Qt6::Widgets)
+target_link_libraries(supercompare PRIVATE Qt6::Widgets SuperCompare::updater)
 
 # Running from the build tree should find the module it just built: the launcher
 # is copied next to the plugin and its ui-pack.

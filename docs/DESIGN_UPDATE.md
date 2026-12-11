@@ -330,7 +330,7 @@ updates/0.16.0/
 - 内核更新（完整包）：单独一行提示"内核 0.16.0 可用（需要完整包约 48 MB）"，**不混在界面更新里**，
   避免误导用户以为点一下就换掉所有东西。
 
-### 5.4 启动时应用（原子切换）
+### 5.4 启动时应用（原子切换，已实现）
 
 引导器在 `QApplication` 之前执行。界面更新只动 `ui/` 目录，此时 `supercompare_ui.dll` 尚未
 被加载，同卷 rename 即可完成切换；这一段**只用 `std::filesystem` + Win32**，不碰 QtWidgets，
@@ -646,18 +646,25 @@ Zip-Slip 防护、原子切换（临时目录）、回滚。**测试全部用本
 | 图标 / 法律文本 / 翻译外置 | ✅ 2026-12-11 | 统一走 `packCandidates()`；法律文本以仓库根为正本、打包时进 `ui-pack/legal/`；i18n 只留装载点 |
 | `package.ps1` + `latest.json` | ✅ 2026-12-11 | `dist\SuperCompare`、`full-<ver>.zip`、`ui-<ver>.zip`（1.26 MB）、带 size/sha256/notes 的清单 |
 | **内核 / 界面分层** | ✅ 2026-12-11 | `SuperCompare.exe` 引导器 + `ui/<ver>/supercompare_ui.dll`（Qt 插件，引擎静态链接）；API 版本与 Qt build key 双重校验 |
-| 清单签名（Ed25519） | ⬜ | P3，`signature` 字段留空 |
-| 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core，7 个用例）；清单校验 schema、kind、版本区间、Qt、工具链、size、64 位 SHA-256 |
-| 更新器（下载 / 校验 / 原子切换 / 回滚） | ⬜ | P4 |
+| 清单签名（Ed25519） | ⬜ | 签名私钥未配置，`signature` 仍为 null |
+| 更新器模型（清单解析 / 版本比较 / 选包） | ✅ 2026-12-11 | `src/updater/`（Qt Core）；清单校验 schema、kind、api、版本区间、Qt、工具链、size、64 位 SHA-256 |
+| 更新器（下载 / 校验 / 原子切换 / 回滚） | ✅ 2026-12-11 | `Service`（检查→下载→校验→暂存）、启动期 `prepareStartup`、失败回滚；`--check-update` / `--update-now` 可脚本化验证 |
+| 界面入口 | ✅ 2026-12-11 | 帮助 › 检查更新（版本/大小/说明、进度条、重启生效） |
 
 验证方法：
 
 ```powershell
 .\build\src\ui\SuperCompare.exe --diagnose    # 内核事实 + 模块路径 + 每个 pack 文件来源
 .\scripts\package.ps1                         # 产出 dist\packages\{full,ui}-<ver>.zip + latest.json
+
+# 更新闭环（本地目录当服务器，不需要网络）
+$env:SUPERCOMPARE_UPDATE_SOURCE = "F:\...\dist\packages"
+SuperCompare.exe --check-update   # update: available 0.21.0 (1266571 bytes)
+SuperCompare.exe --update-now     # update: ready 0.21.0 (staged; applies on next start)
+SuperCompare.exe --diagnose       # update: applied 0.21.0 → ui-module .../ui/0.21.0/...
 ```
 
-已验证：打包后的 `dist\SuperCompare\SuperCompare.exe` 从 `ui\0.19.0\` 找到模块并正常启动；
-把模块改名后引导器报 `ui-module: (none)` 并以 1 退出；把 `build/src/ui/ui-pack` 改名后每个
-pack 条目回落到 `:/ui-pack/...`；改一行 QSS 字节数变化且**不需要重新编译**；`latest.json` 里
-两个产物的 `sha256` 与 `Get-FileHash` 一致；71 个单测全过。
+2026-12-11 的端到端实测：0.20.9 安装 + 0.21.0 清单 → 检查/下载/暂存 → 下次启动应用，
+`SuperCompare.exe` 的 SHA-256 前后一致（内核未变），`ui/0.21.0/supercompare_ui.dll` 生效；
+再模拟一次"应用后从未自检成功"（`started:false` + `.rollback` 目录），启动时自动回滚到
+`ui/0.20.9` 并把 `current.json` 改回 `started:true`。

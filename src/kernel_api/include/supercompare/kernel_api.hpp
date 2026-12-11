@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 /// The contract between the kernel (the launcher executable) and the interface
 /// module (the Qt plugin that draws everything).
 ///
@@ -25,12 +27,64 @@ inline constexpr int kApiVersion = 1;
 /// compiler through its embedded build key before this is even considered.
 inline constexpr char kAppShellIid[] = "org.supercompare.AppShell/1";
 
+/// Where an update check stands. The interface module draws these states; the
+/// kernel does the work.
+struct UpdateStatus {
+  enum class Phase {
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Ready,   ///< Staged and verified; applies on the next start.
+    Applying,
+    Failed,
+  };
+
+  Phase phase = Phase::Idle;
+  QString version;     ///< Interface version being offered or downloaded.
+  qint64 downloaded = 0;
+  qint64 total = 0;
+  QString notes;       ///< Release notes from the feed, one short line.
+  QString error;       ///< Filled when phase is Failed.
+};
+
+/// The kernel's update machinery, as the interface sees it.
+///
+/// The service lives in the kernel and reports through a callback, which the
+/// kernel invokes on the GUI thread — the module never has to build its own
+/// networking. A nullptr is valid (a module may run outside the launcher, for
+/// example while debugging), so check before use.
+class IUpdateService {
+ public:
+  using Callback = std::function<void(const UpdateStatus&)>;
+
+  virtual ~IUpdateService() = default;
+
+  /// Replaces the receiver of state changes; called immediately with the
+  /// current state so a dialog opened late still shows the truth.
+  virtual void setStatusCallback(Callback callback) = 0;
+
+  /// Starts a check. Cheap and safe to call repeatedly.
+  virtual void check() = 0;
+
+  /// Downloads and stages the offered interface update; a no-op unless the
+  /// current phase is Available.
+  virtual void download() = 0;
+
+  /// Aborts a download in flight; a staged update stays staged.
+  virtual void cancel() = 0;
+
+  [[nodiscard]] virtual UpdateStatus status() const = 0;
+};
+
 /// What the command line asked for, resolved by the launcher.
 struct LaunchOptions {
   QString left;
   QString right;
   QString openPath;
   bool diagnose = false;
+  IUpdateService* updates = nullptr;  ///< Null when updating is unavailable.
 };
 
 /// Implemented by every interface module.
