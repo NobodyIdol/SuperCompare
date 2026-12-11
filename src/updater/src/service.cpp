@@ -100,10 +100,13 @@ QUrl Service::joinSource(const QUrl& base, const QString& name) const {
 
 void Service::abortCurrent() {
   timeout_->stop();
-  if (reply_) {
-    reply_->abort();
-    reply_->deleteLater();
-    reply_ = nullptr;
+  // Clear the member first: abort() emits finished synchronously, and the handler
+  // must see a reply that is no longer the current one.
+  QNetworkReply* const reply = reply_;
+  reply_ = nullptr;
+  if (reply) {
+    reply->abort();
+    reply->deleteLater();
   }
 }
 
@@ -129,7 +132,11 @@ void Service::fetchManifest() {
                        QNetworkRequest::NoLessSafeRedirectPolicy);
   reply_ = network_->get(request);
   timeout_->start(kTimeoutMs);
-  connect(reply_, &QNetworkReply::finished, this, [this]() { onManifestFinished(reply_); });
+  // Capture the request: abort() re-enters the handler synchronously, and by then
+  // reply_ may already be cleared.
+  QNetworkReply* const finished = reply_;
+  connect(finished, &QNetworkReply::finished, this,
+          [this, finished]() { onManifestFinished(finished); });
 }
 
 void Service::onManifestFinished(QNetworkReply* reply) {
@@ -164,7 +171,9 @@ void Service::fetchSignature() {
                        QNetworkRequest::NoLessSafeRedirectPolicy);
   reply_ = network_->get(request);
   timeout_->start(kTimeoutMs);
-  connect(reply_, &QNetworkReply::finished, this, [this]() { onSignatureFinished(reply_); });
+  QNetworkReply* const finished = reply_;
+  connect(finished, &QNetworkReply::finished, this,
+          [this, finished]() { onSignatureFinished(finished); });
 }
 
 void Service::onSignatureFinished(QNetworkReply* reply) {
@@ -256,15 +265,19 @@ void Service::startDownload() {
                        QNetworkRequest::NoLessSafeRedirectPolicy);
   reply_ = network_->get(request);
   timeout_->start(kTimeoutMs);
-  connect(reply_, &QNetworkReply::readyRead, this, &Service::onDownloadReadyRead);
-  connect(reply_, &QNetworkReply::finished, this, &Service::onDownloadFinished);
+  QNetworkReply* const current = reply_;
+  connect(current, &QNetworkReply::readyRead, this, [this, current]() { onDownloadReadyRead(current); });
+  connect(current, &QNetworkReply::finished, this, [this, current]() { onDownloadFinished(current); });
 }
 
-void Service::onDownloadReadyRead() {
-  if (!reply_ || !file_) {
+void Service::onDownloadReadyRead(QNetworkReply* reply) {
+  if (reply_ != reply || !file_) {
     return;
   }
-  const QByteArray chunk = reply_->readAll();
+  // A stall timeout, not a total one: a slow but working link must not be killed
+  // half way through a 1.3 MB download.
+  timeout_->start(kTimeoutMs);
+  const QByteArray chunk = reply->readAll();
   if (chunk.isEmpty()) {
     return;
   }
@@ -282,10 +295,9 @@ void Service::onDownloadReadyRead() {
   }
 }
 
-void Service::onDownloadFinished() {
+void Service::onDownloadFinished(QNetworkReply* reply) {
   timeout_->stop();
-  QNetworkReply* reply = reply_;
-  if (!reply) {
+  if (reply_ != reply) {
     return;
   }
   reply_ = nullptr;

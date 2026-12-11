@@ -55,8 +55,8 @@ class Service final : public QObject, public sc::api::IUpdateService {
   void onSignatureFinished(QNetworkReply* reply);
   void acceptManifest();
   void startDownload();
-  void onDownloadReadyRead();
-  void onDownloadFinished();
+  void onDownloadReadyRead(QNetworkReply* reply);
+  void onDownloadFinished(QNetworkReply* reply);
   void abortCurrent();
   [[nodiscard]] QUrl sourceUrl(int index) const;
   [[nodiscard]] QUrl joinSource(const QUrl& base, const QString& name) const;

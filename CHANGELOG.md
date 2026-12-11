@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.22.2] — 2026-12-11
+
+The first real HTTPS update crashed while downloading; this fixes it.
+
+### Fixed
+
+- **`abortCurrent()` dereferenced a null reply.** It called `abort()` before
+  clearing the reply it owned; `abort()` emits `finished` synchronously, that
+  handler already cleared the member, and the next line used the null pointer —
+  an access violation whenever a download timed out. The handlers now capture the
+  reply they belong to and `abortCurrent()` clears the member first, so a
+  re-entrant handler sees "not current" and returns.
+- **The timeout was a total budget, not a stall timeout.** A slow but working
+  link was killed 20 s into a 1.3 MB download. Every received chunk now restarts
+  the timer, and only 20 s of silence fails the transfer.
+
 ## [0.22.1] — 2026-12-11
 
 A mirror that answers for the manifest but not for the artifact no longer stops
