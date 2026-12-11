@@ -1,0 +1,47 @@
+name: e2e
+
+# Proves the update loop on every merge to main: build the current version, build
+# the next patch, install the old one, update it, and assert the kernel binary did
+# not change. scripts/e2e-update.ps1 does the work; this workflow only prepares
+# the toolchain.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  update-loop:
+    name: windows update loop
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6.8.3 and the matching MinGW
+        shell: pwsh
+        run: |
+          python -m pip install --quiet aqtinstall
+          python -m aqt install-qt windows desktop 6.8.3 win64_mingw -O D:/Qt
+          python -m aqt install-tool windows desktop tools_mingw1310 -O D:/Qt
+
+      - name: Put the toolchain on PATH
+        shell: pwsh
+        run: |
+          "D:/Qt/Tools/mingw1310_64/bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          "D:/Qt/6.8.3/mingw_64/bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Run the update loop
+        shell: pwsh
+        run: |
+          ./scripts/e2e-update.ps1 `
+            -QtBin D:/Qt/6.8.3/mingw_64/bin `
+            -CMakePrefixPath D:/Qt/6.8.3/mingw_64
+
+      - name: Keep the log when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-log
+          path: build/e2e/**
+          if-no-files-found: ignore

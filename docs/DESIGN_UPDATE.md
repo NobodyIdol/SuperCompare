@@ -469,8 +469,8 @@ Idle → Checking → UpToDate
 |---|---|---|
 | `build`（ci.yml） | 三平台 + 单测 | 已有 |
 | `release`（release.yml） | tag 触发：装 Qt/MinGW → 校验 tag 与 `version.hpp` 一致 → 构建 → 单测 → `package.ps1` → 先建 **draft** Release、上传全部资产、再发布 | ✅ 2026-12-11 |
-| `e2e-update` | 装旧版 → 指向新清单 → 更新 → 断言"内核 SHA-256 不变、界面版本变化" | 本地已手工跑通，CI 用例待加 |
-| `e2e-rollback` | 构造未确认安装 → 断言自动回滚、进程仍可启动 | 同上 |
+| `e2e-update`（e2e.yml） | `scripts/e2e-update.ps1`：构建旧版 → 构建新版（patch+1）→ 安装旧版 → 检查/下载/应用 → 断言内核 SHA-256 不变、模块切到 `ui/<新版本>` | ✅ 2026-12-11，每次合并到 main 跑 |
+| `e2e-rollback` | 构造未确认安装 → 断言自动回滚、进程仍可启动 | 由 `tests/updater/install_test.cpp` 覆盖 |
 
 `release.yml` 用 draft→上传→发布 的顺序，保证 `releases/latest` 永远不会指向一份资产还没传完的清单；
 签名步骤尚未接入（清单仍是 `signature: null`）。
@@ -654,6 +654,7 @@ Idle → Checking → UpToDate
 | 更新器（下载 / 校验 / 原子切换 / 回滚） | ✅ 2026-12-11 | `Service`（检查→下载→校验→暂存）、启动期 `prepareStartup`、失败回滚；`--check-update` / `--update-now` 可脚本化验证 |
 | 界面入口 | ✅ 2026-12-11 | 帮助 › 检查更新（版本/大小/说明、进度条、重启生效） |
 | 发布流水线 | ✅ 2026-12-11 | `.github/workflows/release.yml`：tag → draft Release → 上传 `full/ui/latest.json` → 发布 |
+| 自动化更新自测 | ✅ 2026-12-11 | `scripts/e2e-update.ps1` + `.github/workflows/e2e.yml`：构建两版 → 安装旧版 → 更新 → 断言内核未变 |
 | 真实 GitHub Release E2E | ⬜ | 等仓库公开；代码侧已用本地目录源跑通同一链路 |
 
 验证方法：

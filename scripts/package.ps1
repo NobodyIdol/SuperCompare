@@ -45,10 +45,15 @@ function Get-QtVersion {
 
 function Get-Toolchain {
     param([string]$Cache)
-    $compiler = (Select-String -Path $Cache -Pattern '^CMAKE_CXX_COMPILER:STRING=(.+)$' |
-                 Select-Object -First 1).Matches.Groups[1].Value
-    if ($compiler -match 'g\+\+') { return 'mingw' }
-    if ($compiler -match 'cl\.exe') { return 'msvc' }
+    # CMake writes STRING when the compiler came from -D and FILEPATH when it
+    # detected it, so both spellings have to be accepted.
+    $line = Select-String -Path $Cache -Pattern '^CMAKE_CXX_COMPILER:[A-Z]+=(.+)$' |
+        Select-Object -First 1
+    $compiler = if ($line) { $line.Matches[0].Groups[1].Value } else { '' }
+    # A detected MinGW compiler is recorded as c++.exe, not g++.exe; both mean the
+    # same toolchain, and the module's Qt build key enforces it at load time.
+    if ($compiler -match '(?i)(g\+\+|c\+\+|mingw)') { return 'mingw' }
+    if ($compiler -match '(?i)cl\.exe') { return 'msvc' }
     return 'unknown'
 }
 
