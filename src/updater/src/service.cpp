@@ -42,7 +42,7 @@ Service::Service(const QString& installRoot, const QString& kernelVersion, const
   timeout_->setSingleShot(true);
   connect(timeout_, &QTimer::timeout, this, [this]() {
     abortCurrent();
-    fail(QStringLiteral("请求超时，请检查网络后重试"));
+    fail(sc::api::UpdateStatus::Error::Timeout);
   });
 }
 
@@ -63,10 +63,54 @@ void Service::publish() {
   }
 }
 
-void Service::fail(const QString& message) {
+namespace {
+
+using Error = sc::api::UpdateStatus::Error;
+
+/// Stable, English name of a failure: this is what logs/update.log records, so a
+/// bug report is greppable regardless of the interface language.
+const char* errorName(Error code) {
+  switch (code) {
+    case Error::None:
+      return "none";
+    case Error::Timeout:
+      return "timeout";
+    case Error::NoServer:
+      return "no-server";
+    case Error::ManifestUnsigned:
+      return "manifest-unsigned";
+    case Error::ManifestSignatureInvalid:
+      return "manifest-signature-invalid";
+    case Error::ManifestInvalid:
+      return "manifest-invalid";
+    case Error::UnknownVersion:
+      return "unknown-kernel-version";
+    case Error::CreateDirectoryFailed:
+      return "create-directory-failed";
+    case Error::WriteFailed:
+      return "write-failed";
+    case Error::WriteFailedPlain:
+      return "write-failed-plain";
+    case Error::DownloadFailed:
+      return "download-failed";
+    case Error::DownloadMismatch:
+      return "download-mismatch";
+  }
+  return "unknown";
+}
+
+}  // namespace
+
+void Service::fail(sc::api::UpdateStatus::Error code, const QString& detail) {
   status_.phase = sc::api::UpdateStatus::Phase::Failed;
-  status_.error = message;
-  logUpdate(installRoot_, QStringLiteral("check failed: %1").arg(message));
+  status_.errorCode = code;
+  status_.errorDetail = detail;
+  const QString line = detail.isEmpty()
+                           ? QString::fromLatin1(errorName(code))
+                           : QStringLiteral("%1: %2")
+                                 .arg(QString::fromLatin1(errorName(code)), detail);
+  status_.error = line;
+  logUpdate(installRoot_, QStringLiteral("check failed: %1").arg(line));
   publish();
 }
 
@@ -124,7 +168,7 @@ void Service::check() {
 
 void Service::fetchManifest() {
   if (sourceIndex_ >= sources_.size()) {
-    fail(QStringLiteral("无法连接更新服务器"));
+    fail(sc::api::UpdateStatus::Error::NoServer);
     return;
   }
   const QUrl url = joinSource(sourceUrl(sourceIndex_), QStringLiteral("latest.json"));
@@ -186,14 +230,14 @@ void Service::onSignatureFinished(QNetworkReply* reply) {
   reply->deleteLater();
 
   if (reply->error() != QNetworkReply::NoError) {
-    fail(QStringLiteral("更新清单没有签名，已拒绝：%1").arg(reply->errorString()));
+    fail(sc::api::UpdateStatus::Error::ManifestUnsigned, reply->errorString());
     return;
   }
 
   const QByteArray signature =
       QByteArray::fromBase64(reply->readAll().trimmed(), QByteArray::Base64Encoding);
   if (!verifyDetached(manifestBytes_, signature)) {
-    fail(QStringLiteral("更新清单签名无效，已拒绝"));
+    fail(sc::api::UpdateStatus::Error::ManifestSignatureInvalid);
     return;
   }
   acceptManifest();
@@ -203,7 +247,7 @@ void Service::acceptManifest() {
   QString error;
   const auto manifest = Manifest::parse(manifestBytes_, &error);
   if (!manifest) {
-    fail(QStringLiteral("更新清单无效：%1").arg(error));
+    fail(sc::api::UpdateStatus::Error::ManifestInvalid, error);
     return;
   }
   manifest_ = *manifest;
@@ -211,7 +255,7 @@ void Service::acceptManifest() {
 
   const auto kernel = parseVersion(kernelVersion_.toStdString());
   if (!kernel) {
-    fail(QStringLiteral("无法识别当前内核版本"));
+    fail(sc::api::UpdateStatus::Error::UnknownVersion);
     return;
   }
   const Artifact* pick = manifest_.interfaceFor(*kernel, manifest_.kernelApi, qtVersion_, toolchain_);
@@ -240,14 +284,14 @@ void Service::startDownload() {
   const QString versionText = QString::fromStdString(selected_.version.str());
   const QString directory = installRoot_ + QStringLiteral("/updates/") + versionText;
   if (!QDir().mkpath(directory)) {
-    fail(QStringLiteral("无法创建更新目录"));
+    fail(sc::api::UpdateStatus::Error::CreateDirectoryFailed);
     return;
   }
 
   stagedPath_ = directory + QLatin1Char('/') + selected_.file;
   file_ = new QFile(stagedPath_, this);
   if (!file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    fail(QStringLiteral("无法写入更新文件：%1").arg(file_->errorString()));
+    fail(sc::api::UpdateStatus::Error::WriteFailed, file_->errorString());
     file_->deleteLater();
     file_ = nullptr;
     return;
@@ -284,7 +328,7 @@ void Service::onDownloadReadyRead(QNetworkReply* reply) {
   }
   if (file_->write(chunk) != chunk.size()) {
     abortCurrent();
-    fail(QStringLiteral("写入更新文件失败"));
+    fail(sc::api::UpdateStatus::Error::WriteFailedPlain);
     return;
   }
   hash_.addData(chunk);
@@ -319,7 +363,7 @@ void Service::onDownloadFinished(QNetworkReply* reply) {
       startDownload();
       return;
     }
-    fail(QStringLiteral("下载失败：%1").arg(reply->errorString()));
+    fail(sc::api::UpdateStatus::Error::DownloadFailed, reply->errorString());
     return;
   }
 
@@ -328,7 +372,7 @@ void Service::onDownloadFinished(QNetworkReply* reply) {
   if (!info.exists() || info.size() != selected_.size ||
       digest.compare(selected_.sha256, Qt::CaseInsensitive) != 0) {
     QFile::remove(stagedPath_);
-    fail(QStringLiteral("下载的文件与清单不一致，已丢弃"));
+    fail(sc::api::UpdateStatus::Error::DownloadMismatch);
     return;
   }
 
@@ -341,7 +385,7 @@ void Service::onDownloadFinished(QNetworkReply* reply) {
 
   QString error;
   if (!writePending(installRoot_, pending, &error)) {
-    fail(error);
+    fail(sc::api::UpdateStatus::Error::WriteFailedPlain, error);
     return;
   }
 

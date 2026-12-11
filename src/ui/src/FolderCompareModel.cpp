@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "theme.h"
 
 namespace {
@@ -486,21 +487,21 @@ QVariant FolderCompareModel::headerData(int section, Qt::Orientation orientation
   if (role != Qt::DisplayRole && role != Qt::ToolTipRole) return {};
   switch (static_cast<Column>(section)) {
     case LeftName:
-      return QStringLiteral("名称");
+      return sc::i18n::t("tree.column.name");
     case LeftSize:
-      return QStringLiteral("大小");
+      return sc::i18n::t("tree.column.size");
     case LeftTime:
-      return QStringLiteral("修改时间");
+      return sc::i18n::t("tree.column.modified");
     case RightName:
-      return QStringLiteral("名称");
+      return sc::i18n::t("tree.column.name");
     case RightSize:
-      return QStringLiteral("大小");
+      return sc::i18n::t("tree.column.size");
     case RightTime:
-      return QStringLiteral("修改时间");
+      return sc::i18n::t("tree.column.modified");
     case Status:
-      return QStringLiteral("状态");
+      return sc::i18n::t("tree.column.status");
     case Sync:
-      return QStringLiteral("同步");
+      return sc::i18n::t("tree.column.sync");
     case ColumnCount:
       break;
   }
@@ -545,18 +546,26 @@ QString FolderCompareModel::syncText(sc::fs::SyncAction action) {
   return {};
 }
 
+void FolderCompareModel::refreshLanguage() {
+  emit headerDataChanged(Qt::Horizontal, 0, static_cast<int>(ColumnCount) - 1);
+  // The sync column's tooltip is the only per-cell text that is translated.
+  if (!visRow_.empty()) {
+    emit dataChanged(index(0, 0), index(rowCount() - 1, static_cast<int>(ColumnCount) - 1));
+  }
+}
+
 QString FolderCompareModel::syncToolTip(sc::fs::SyncAction action) {
   switch (action) {
     case sc::fs::SyncAction::None:
       return {};
     case sc::fs::SyncAction::CopyToRight:
-      return QStringLiteral("复制到右侧");
+      return sc::i18n::t("tree.mark.tooltip.copyRight");
     case sc::fs::SyncAction::CopyToLeft:
-      return QStringLiteral("复制到左侧");
+      return sc::i18n::t("tree.mark.tooltip.copyLeft");
     case sc::fs::SyncAction::DeleteLeft:
-      return QStringLiteral("删除左侧");
+      return sc::i18n::t("tree.mark.tooltip.deleteLeft");
     case sc::fs::SyncAction::DeleteRight:
-      return QStringLiteral("删除右侧");
+      return sc::i18n::t("tree.mark.tooltip.deleteRight");
   }
   return {};
 }

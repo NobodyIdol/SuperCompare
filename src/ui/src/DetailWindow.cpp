@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "DiffTextView.h"
 #include "TableView.h"
 #include "theme.h"
@@ -135,7 +136,7 @@ std::unique_ptr<sc::table::Workbook> loadWorkbook(const std::filesystem::path& p
     return nullptr;
   }
   if (workbook->sheets.empty()) {
-    error = "工作簿中没有工作表";
+    error = sc::i18n::t("detail.noSheets").toStdString();
     return nullptr;
   }
   return workbook;
@@ -150,7 +151,7 @@ const sc::table::Sheet* firstSheet(const sc::table::Workbook& workbook) {
 /// one; otherwise a positional placeholder.
 QString columnTitle(const sc::table::Sheet& sheet, int column, bool headerUsed) {
   if (column < 0) return QString();
-  const QString fallback = QStringLiteral("列 %1").arg(column + 1);
+  const QString fallback = sc::i18n::t("detail.column").arg(column + 1);
   if (!headerUsed || !sheet.firstRowIsHeader || sheet.rows.empty()) return fallback;
   if (static_cast<std::size_t>(column) >= sheet.columnCount()) return fallback;
   const std::string text = sc::table::cell_text(sheet.at(0, static_cast<std::size_t>(column)));
@@ -223,6 +224,61 @@ DetailWindow::~DetailWindow() {
   if (loadThread_.joinable()) loadThread_.join();
 }
 
+void DetailWindow::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::LanguageChange) {
+    retranslate();
+  }
+}
+
+void DetailWindow::retranslate() {
+  const QString product = QString::fromStdString(sc::version_string());
+  setWindowTitle(displayName_.isEmpty()
+                     ? product
+                     : QStringLiteral("%1 \u2014 %2").arg(displayName_, product));
+
+  // ElidedLabel lives in this translation unit only, which is why the members
+  // are QLabel: the cast is safe because buildUi() created exactly that type.
+  if (auto* label = dynamic_cast<ElidedLabel*>(leftPathLabel_)) {
+    label->setFullText(leftPath_.isEmpty() ? sc::i18n::t("main.missing.left") : leftPath_);
+  }
+  if (auto* label = dynamic_cast<ElidedLabel*>(rightPathLabel_)) {
+    label->setFullText(rightPath_.isEmpty() ? sc::i18n::t("main.missing.right") : rightPath_);
+  }
+  if (dividerLabel_ != nullptr) dividerLabel_->setToolTip(sc::i18n::t("detail.divider.tooltip"));
+
+  if (textModeButton_ != nullptr) {
+    textModeButton_->setText(sc::i18n::t("detail.mode.text"));
+    textModeButton_->setToolTip(sc::i18n::t("detail.mode.text.tooltip"));
+  }
+  if (tableModeButton_ != nullptr) {
+    tableModeButton_->setText(sc::i18n::t("detail.mode.table"));
+    tableModeButton_->setToolTip(sc::i18n::t("detail.mode.table.tooltip"));
+  }
+  if (previousButton_ != nullptr) {
+    previousButton_->setText(sc::i18n::t("detail.previous"));
+    previousButton_->setToolTip(sc::i18n::t("detail.previous.tooltip"));
+  }
+  if (nextButton_ != nullptr) {
+    nextButton_->setText(sc::i18n::t("detail.next"));
+    nextButton_->setToolTip(sc::i18n::t("detail.next.tooltip"));
+  }
+  if (syncScrollCheck_ != nullptr) {
+    syncScrollCheck_->setText(sc::i18n::t("detail.syncScroll"));
+    syncScrollCheck_->setToolTip(sc::i18n::t("detail.syncScroll.tooltip"));
+  }
+  if (settingsButton_ != nullptr) settingsButton_->setText(sc::i18n::t("detail.settings"));
+  if (keyLabel_ != nullptr) keyLabel_->setText(sc::i18n::t("detail.keyColumn"));
+  if (keyColumnCombo_ != nullptr) keyColumnCombo_->setToolTip(sc::i18n::t("detail.keyColumn.tooltip"));
+
+  // The combo items and both summaries are derived from the loaded data, so they
+  // are recomputed from what is already in memory instead of being patched.
+  // populateKeyColumnCombo() restores the selected key column itself.
+  populateKeyColumnCombo();
+  updateTableSummary();
+  updateDifferenceLabel();
+}
+
 void DetailWindow::buildUi() {
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(0, 0, 0, 0);
@@ -242,21 +298,23 @@ void DetailWindow::buildUi() {
   paths->setSpacing(8);
 
   auto* leftLabel = new ElidedLabel(header);
-  leftLabel->setFullText(leftPath_.isEmpty() ? QStringLiteral("（左侧无此文件）") : leftPath_);
+  leftLabel->setFullText(leftPath_.isEmpty() ? sc::i18n::t("main.missing.left") : leftPath_);
   leftLabel->setDim(true);
   paths->addWidget(leftLabel, 1);
+  leftPathLabel_ = leftLabel;
 
-  auto* divider = new QLabel(QStringLiteral("\u21C4"), header);  // "⇄"
-  divider->setObjectName(QStringLiteral("detailDivider"));
-  divider->setAlignment(Qt::AlignCenter);
-  divider->setFixedWidth(26);
-  divider->setToolTip(QStringLiteral("左 / 右"));
-  paths->addWidget(divider);
+  dividerLabel_ = new QLabel(QStringLiteral("\u21C4"), header);  // "⇄"
+  dividerLabel_->setObjectName(QStringLiteral("detailDivider"));
+  dividerLabel_->setAlignment(Qt::AlignCenter);
+  dividerLabel_->setFixedWidth(26);
+  dividerLabel_->setToolTip(sc::i18n::t("detail.divider.tooltip"));
+  paths->addWidget(dividerLabel_);
 
   auto* rightLabel = new ElidedLabel(header);
-  rightLabel->setFullText(rightPath_.isEmpty() ? QStringLiteral("（右侧无此文件）") : rightPath_);
+  rightLabel->setFullText(rightPath_.isEmpty() ? sc::i18n::t("main.missing.right") : rightPath_);
   rightLabel->setDim(true);
   paths->addWidget(rightLabel, 1);
+  rightPathLabel_ = rightLabel;
 
   headerLayout->addLayout(paths);
 
@@ -269,45 +327,45 @@ void DetailWindow::buildUi() {
   modeGroup_ = new QButtonGroup(this);
   modeGroup_->setExclusive(true);
 
-  textModeButton_ = new QPushButton(QStringLiteral("文本"), header);
+  textModeButton_ = new QPushButton(sc::i18n::t("detail.mode.text"), header);
   textModeButton_->setCheckable(true);
-  textModeButton_->setToolTip(QStringLiteral("行级文本对比"));
+  textModeButton_->setToolTip(sc::i18n::t("detail.mode.text.tooltip"));
   modeGroup_->addButton(textModeButton_);
   controls->addWidget(textModeButton_);
 
-  tableModeButton_ = new QPushButton(QStringLiteral("表格"), header);
+  tableModeButton_ = new QPushButton(sc::i18n::t("detail.mode.table"), header);
   tableModeButton_->setCheckable(true);
-  tableModeButton_->setToolTip(QStringLiteral("单元格级表格对比"));
+  tableModeButton_->setToolTip(sc::i18n::t("detail.mode.table.tooltip"));
   modeGroup_->addButton(tableModeButton_);
   controls->addWidget(tableModeButton_);
 
   controls->addSpacing(8);
 
-  previousButton_ = new QPushButton(QStringLiteral("上一处"), header);
-  previousButton_->setToolTip(QStringLiteral("上一处 (Shift+F7)"));
+  previousButton_ = new QPushButton(sc::i18n::t("detail.previous"), header);
+  previousButton_->setToolTip(sc::i18n::t("detail.previous.tooltip"));
   controls->addWidget(previousButton_);
 
-  nextButton_ = new QPushButton(QStringLiteral("下一处"), header);
-  nextButton_->setToolTip(QStringLiteral("下一处 (F7)"));
+  nextButton_ = new QPushButton(sc::i18n::t("detail.next"), header);
+  nextButton_->setToolTip(sc::i18n::t("detail.next.tooltip"));
   controls->addWidget(nextButton_);
 
   controls->addSpacing(8);
 
-  differenceLabel_ = new QLabel(QStringLiteral("第 0 / 0 处差异"), header);
+  differenceLabel_ = new QLabel(sc::i18n::t("detail.difference.none"), header);
   differenceLabel_->setProperty("dim", true);
   controls->addWidget(differenceLabel_);
 
   controls->addStretch(1);
 
-  syncScrollCheck_ = new QCheckBox(QStringLiteral("滚动联动"), header);
+  syncScrollCheck_ = new QCheckBox(sc::i18n::t("detail.syncScroll"), header);
   syncScrollCheck_->setChecked(true);
-  syncScrollCheck_->setToolTip(QStringLiteral("左右视图的上下与左右滚动联动"));
+  syncScrollCheck_->setToolTip(sc::i18n::t("detail.syncScroll.tooltip"));
   controls->addWidget(syncScrollCheck_);
 
-  auto* settingsButton = new QPushButton(QStringLiteral("对比设置"), header);
-  settingsButton->setEnabled(false);
-  settingsButton->setToolTip(QStringLiteral("M3"));
-  controls->addWidget(settingsButton);
+  settingsButton_ = new QPushButton(sc::i18n::t("detail.settings"), header);
+  settingsButton_->setEnabled(false);
+  settingsButton_->setToolTip(QStringLiteral("M3"));
+  controls->addWidget(settingsButton_);
 
   headerLayout->addLayout(controls);
 
@@ -317,13 +375,13 @@ void DetailWindow::buildUi() {
   tableBarLayout->setContentsMargins(0, 0, 0, 0);
   tableBarLayout->setSpacing(6);
 
-  auto* keyLabel = new QLabel(QStringLiteral("主键列"), tableBar_);
-  keyLabel->setProperty("dim", true);
-  tableBarLayout->addWidget(keyLabel);
+  keyLabel_ = new QLabel(sc::i18n::t("detail.keyColumn"), tableBar_);
+  keyLabel_->setProperty("dim", true);
+  tableBarLayout->addWidget(keyLabel_);
 
   keyColumnCombo_ = new QComboBox(tableBar_);
   keyColumnCombo_->setMinimumWidth(180);
-  keyColumnCombo_->setToolTip(QStringLiteral("用于对齐左右两侧行的列；按位置表示逐行对齐"));
+  keyColumnCombo_->setToolTip(sc::i18n::t("detail.keyColumn.tooltip"));
   tableBarLayout->addWidget(keyColumnCombo_);
 
   tableBarLayout->addSpacing(12);
@@ -469,7 +527,7 @@ void DetailWindow::syncScrollAreas(const QAbstractScrollArea* from, QAbstractScr
 void DetailWindow::startLoading() {
   stack_->setCurrentWidget(statusPage_);
   statusLabel_->setStyleSheet(QString());
-  statusLabel_->setText(QStringLiteral("正在加载…"));
+  statusLabel_->setText(sc::i18n::t("detail.loading"));
   textAvailable_ = false;
   tableAvailable_ = false;
   tableUnavailableNote_.clear();
@@ -507,7 +565,7 @@ void DetailWindow::startLoading() {
             result->tableError = "unknown error";
           }
         } else if (leftSheet != nullptr || rightSheet != nullptr) {
-          result->tableError = "无法读取表格";
+          result->tableError = sc::i18n::t("detail.tableUnreadable").toStdString();
         }
       }
 
@@ -516,7 +574,7 @@ void DetailWindow::startLoading() {
     });
   } catch (const std::exception& exception) {
     showStatusMessage(
-        QStringLiteral("无法启动加载线程：%1").arg(QString::fromStdString(exception.what())), true);
+        sc::i18n::t("detail.threadFailed").arg(QString::fromStdString(exception.what())), true);
   }
 }
 
@@ -541,20 +599,20 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
   // text-side message and only fall back to the table-side one.
   QStringList errors;
   if (!result->leftError.empty()) {
-    errors << QStringLiteral("左侧：%1\n%2")
+    errors << sc::i18n::t("detail.error.left")
                   .arg(leftPath_, QString::fromStdString(result->leftError));
   }
   if (!result->rightError.empty()) {
-    errors << QStringLiteral("右侧：%1\n%2")
+    errors << sc::i18n::t("detail.error.right")
                   .arg(rightPath_, QString::fromStdString(result->rightError));
   }
   if (errors.isEmpty()) {
     if (!result->leftTableError.empty()) {
-      errors << QStringLiteral("左侧：%1\n%2")
+      errors << sc::i18n::t("detail.error.left")
                     .arg(leftPath_, QString::fromStdString(result->leftTableError));
     }
     if (!result->rightTableError.empty()) {
-      errors << QStringLiteral("右侧：%1\n%2")
+      errors << sc::i18n::t("detail.error.right")
                     .arg(rightPath_, QString::fromStdString(result->rightTableError));
     }
     if (errors.isEmpty() && !result->tableError.empty()) {
@@ -565,15 +623,15 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
   if (!textAvailable_ && !tableAvailable_) {
     if (!errors.isEmpty()) {
       showStatusMessage(
-          QStringLiteral("无法读取文件\n\n%1").arg(errors.join(QStringLiteral("\n\n"))), true);
+          sc::i18n::t("detail.error.unreadable").arg(errors.join(QStringLiteral("\n\n"))), true);
       return;
     }
     if ((leftDocument_ != nullptr && leftDocument_->binary()) ||
         (rightDocument_ != nullptr && rightDocument_->binary())) {
-      showStatusMessage(QStringLiteral("二进制文件，暂不支持文本对比"), false);
+      showStatusMessage(sc::i18n::t("detail.binary"), false);
       return;
     }
-    showStatusMessage(QStringLiteral("无法读取文件"), true);
+    showStatusMessage(sc::i18n::t("detail.unreadable"), true);
     return;
   }
 
@@ -581,7 +639,7 @@ void DetailWindow::finishLoading(const std::shared_ptr<LoadResult>& result) {
   // failure visible instead of silently hiding the disabled switch.
   if (tableEligible_ && !tableAvailable_ && !errors.isEmpty()) {
     tableUnavailableNote_ =
-        QStringLiteral("表格视图不可用：%1").arg(errors.join(QStringLiteral("；")));
+        sc::i18n::t("detail.tableUnavailable").arg(errors.join(QStringLiteral("；")));
   }
 
   if (textAvailable_) {
@@ -694,10 +752,10 @@ void DetailWindow::applyTableDiff(int keyColumn) {
         sc::table::diff_tables(*leftSheet_, *rightSheet_, makeTableOptions(keyColumn)));
   } catch (const std::exception& exception) {
     showStatusMessage(
-        QStringLiteral("无法比较表格\n\n%1").arg(QString::fromStdString(exception.what())), true);
+        sc::i18n::t("detail.compareFailed").arg(QString::fromStdString(exception.what())), true);
     return;
   } catch (...) {
-    showStatusMessage(QStringLiteral("无法比较表格"), true);
+    showStatusMessage(sc::i18n::t("detail.compareFailedShort"), true);
     return;
   }
 
@@ -718,13 +776,13 @@ void DetailWindow::populateKeyColumnCombo() {
   updatingKeyCombo_ = true;
   keyColumnCombo_->clear();
   // "按位置" must bypass the auto-detection; kKeyPositional is exactly that.
-  keyColumnCombo_->addItem(QStringLiteral("按位置"), sc::table::kKeyPositional);
+  keyColumnCombo_->addItem(sc::i18n::t("detail.key.positional"), sc::table::kKeyPositional);
   for (std::size_t column = 0; column < tableDiff_->columns.size(); ++column) {
     const sc::table::ColumnPair& pair = tableDiff_->columns[column];
     if (pair.left < 0 || pair.right < 0) continue;
     const QString title = leftSheet_ != nullptr
                               ? columnTitle(*leftSheet_, pair.left, tableDiff_->headerUsed)
-                              : QStringLiteral("列 %1").arg(pair.left + 1);
+                              : sc::i18n::t("detail.column").arg(pair.left + 1);
     keyColumnCombo_->addItem(title, static_cast<int>(column));
   }
   const int wanted = tableDiff_->keyColumn;
@@ -744,7 +802,7 @@ void DetailWindow::updateTableSummary() {
   }
   const sc::table::TableSummary& summary = tableDiff_->summary;
   tableSummaryLabel_->setText(
-      QStringLiteral("%1 行新增 · %2 行删除 · %3 行修改（共 %4 个单元格）")
+      sc::i18n::t("detail.summary")
           .arg(static_cast<qulonglong>(summary.rowsAdded))
           .arg(static_cast<qulonglong>(summary.rowsRemoved))
           .arg(static_cast<qulonglong>(summary.rowsChanged))
@@ -756,21 +814,21 @@ void DetailWindow::updateBanner() {
   if (viewMode_ == ViewMode::Table) {
     const auto addWorkbookNotes = [&notes](const sc::table::Workbook& workbook,
                                            const QString& side) {
-      if (workbook.truncated) notes << QStringLiteral("%1文件过大，已截断显示").arg(side);
-      if (workbook.converted_gb18030) notes << QStringLiteral("%1文件按 GB18030 解码").arg(side);
+      if (workbook.truncated) notes << sc::i18n::t("detail.note.truncated").arg(side);
+      if (workbook.converted_gb18030) notes << sc::i18n::t("detail.note.gb18030").arg(side);
     };
-    if (leftWorkbook_ != nullptr) addWorkbookNotes(*leftWorkbook_, QStringLiteral("左侧"));
-    if (rightWorkbook_ != nullptr) addWorkbookNotes(*rightWorkbook_, QStringLiteral("右侧"));
+    if (leftWorkbook_ != nullptr) addWorkbookNotes(*leftWorkbook_, sc::i18n::t("detail.side.left"));
+    if (rightWorkbook_ != nullptr) addWorkbookNotes(*rightWorkbook_, sc::i18n::t("detail.side.right"));
     if (tableDiff_ != nullptr && tableDiff_->approximate) {
-      notes << QStringLiteral("行对齐为近似结果，请谨慎判断差异");
+      notes << sc::i18n::t("detail.note.alignApproximate");
     }
   } else {
     const auto addNotes = [&notes](const sc::text::TextDocument& document, const QString& side) {
-      if (document.truncated()) notes << QStringLiteral("%1文件过大，已截断显示").arg(side);
-      if (document.converted_gb18030()) notes << QStringLiteral("%1文件按 GB18030 解码").arg(side);
+      if (document.truncated()) notes << sc::i18n::t("detail.note.truncated").arg(side);
+      if (document.converted_gb18030()) notes << sc::i18n::t("detail.note.gb18030").arg(side);
     };
-    if (leftDocument_ != nullptr) addNotes(*leftDocument_, QStringLiteral("左侧"));
-    if (rightDocument_ != nullptr) addNotes(*rightDocument_, QStringLiteral("右侧"));
+    if (leftDocument_ != nullptr) addNotes(*leftDocument_, sc::i18n::t("detail.side.left"));
+    if (rightDocument_ != nullptr) addNotes(*rightDocument_, sc::i18n::t("detail.side.right"));
   }
   if (!tableUnavailableNote_.isEmpty()) notes << tableUnavailableNote_;
   bannerLabel_->setText(notes.join(QStringLiteral("；")));
@@ -785,7 +843,7 @@ void DetailWindow::updateDifferenceLabel() {
     currentDifference_ = total - 1;
   }
   const int current = currentDifference_ >= 0 ? currentDifference_ + 1 : 0;
-  differenceLabel_->setText(QStringLiteral("第 %1 / %2 处差异").arg(current).arg(total));
+  differenceLabel_->setText(sc::i18n::t("detail.difference").arg(current).arg(total));
 }
 
 void DetailWindow::updateNavigationButtons() {

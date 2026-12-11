@@ -40,6 +40,8 @@ qt_add_library(supercompare_ui MODULE
   src/ShortcutsDialog.h
   src/theme.cpp
   src/theme.h
+  src/language.cpp
+  src/language.h
   src/pack.cpp
   src/pack.h
   src/update_ui.cpp
@@ -59,6 +61,18 @@ qt_add_resources(supercompare_ui "ui_pack_resources"
   FILES
     ../ui-pack/theme/base.qss
     ../ui-pack/icons/appicon.png
+)
+
+# The language packs follow the same rule as the theme: the packaged copy wins,
+# the embedded copy is the fallback. They are the single source of truth for
+# every translated string, so a pack update needs no rebuild.
+qt_add_resources(supercompare_ui "ui_pack_i18n_resources"
+  PREFIX "/ui-pack/i18n"
+  BASE "../ui-pack/i18n"
+  FILES
+    ../ui-pack/i18n/zh-Hans.json
+    ../ui-pack/i18n/zh-Hant.json
+    ../ui-pack/i18n/en.json
 )
 
 # The legal texts stay at the repository root — they are the evidence the license
@@ -89,7 +103,7 @@ add_custom_command(TARGET supercompare_ui POST_BUILD
   COMMENT "Mirroring ui-pack/ next to the launcher"
 )
 
-target_link_libraries(supercompare_ui PRIVATE Qt6::Widgets SuperCompare::core)
+target_link_libraries(supercompare_ui PRIVATE Qt6::Widgets SuperCompare::core SuperCompare::i18n)
 
 # The project has no .ui files. Turning AUTOUIC off also keeps a future `ui_*.h`
 # header from being mistaken for a generated form header.

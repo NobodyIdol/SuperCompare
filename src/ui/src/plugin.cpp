@@ -14,19 +14,20 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QLocale>
+#include <QStringList>
 #include <QStyleHints>
-#include <QTranslator>
 #include <QtPlugin>
 
 #include <cstdio>
 #include <string_view>
 
 #include "AppController.h"
+#include "language.h"
 #include "pack.h"
 #include "theme.h"
 #include "update_ui.h"
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "supercompare/kernel_api.hpp"
 #include "supercompare/version.hpp"
 
@@ -64,7 +65,21 @@ void reportPack() {
                                QStringLiteral("legal/THIRD_PARTY_NOTICES.md")}) {
     text += QStringLiteral("%1: %2\n").arg(legal, describe(legal));
   }
+  text += sc::i18n::diagnosticReport();
   report(text);
+}
+
+/// `--language <id>`: applied after the windows exist, so it takes the same
+/// path the 帮助 › 语言 menu takes (switch → broadcast → retranslate). The stored
+/// preference is left alone, which is what makes it usable for screenshots and
+/// for a scripted check of the live switch.
+QString languageArgument(const QStringList& arguments) {
+  for (int i = 0; i + 1 < arguments.size(); ++i) {
+    if (arguments.at(i) == QStringLiteral("--language")) {
+      return arguments.at(i + 1);
+    }
+  }
+  return QString();
 }
 
 }  // namespace
@@ -82,15 +97,11 @@ class AppShellPlugin final : public QObject, public sc::api::IAppShell {
 int AppShellPlugin::run(const sc::api::LaunchOptions& options) {
   auto& app = *qApp;
 
-  // A ui-pack may ship translations under i18n/. Nothing is translatable yet —
-  // the strings are still literals — so this only takes effect once they move to
-  // tr(); the loader exists so a pack can add a language without a new build.
-  QTranslator translator;
-  const QString translation =
-      sc::ui::packPath(QStringLiteral("i18n/%1.qm").arg(QLocale::system().name()));
-  if (!translation.isEmpty() && translator.load(translation)) {
-    QApplication::installTranslator(&translator);
-  }
+  // The language must be in place before the first window is built: every label
+  // and menu entry is now looked up through sc::i18n, and a second pass over an
+  // already-built interface is more expensive than doing it right the first time.
+  sc::i18n::initialize();
+  sc::ui::installLanguageSupport();
 
   // The window icon comes from the ui-pack (packaged copy first, embedded copy as
   // the fallback), so a pack update can change it without a new build.
@@ -119,6 +130,12 @@ int AppShellPlugin::run(const sc::api::LaunchOptions& options) {
 
   sc::ui::AppController controller;
   controller.start(options.left, options.right, options.openPath);
+
+  if (const QString language = languageArgument(QCoreApplication::arguments());
+      !language.isEmpty()) {
+    sc::i18n::applyLanguagePreference(language);
+  }
+
   return app.exec();
 }
 

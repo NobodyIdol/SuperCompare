@@ -48,7 +48,9 @@ class Service final : public QObject, public sc::api::IUpdateService {
 
  private:
   void publish();
-  void fail(const QString& message);
+  /// Reports a failure. `detail` is the system's own text (a Qt error string);
+  /// the sentence the user reads is composed by the interface from the code.
+  void fail(sc::api::UpdateStatus::Error code, const QString& detail = QString());
   void fetchManifest();
   void onManifestFinished(QNetworkReply* reply);
   void fetchSignature();

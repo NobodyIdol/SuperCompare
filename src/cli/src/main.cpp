@@ -341,7 +341,7 @@ int main(int argc, char** argv) {
                     op.relPath.c_str());
       }
       for (const auto& issue : plan.issues) {
-        std::printf("  SKIP %s (%s)\n", issue.relPath.c_str(), issue.reason.c_str());
+        std::printf("  SKIP %s (%s)\n", issue.relPath.c_str(), sc::fs::sync_issue_name(issue.code));
       }
 
       if (!options.yes) {
@@ -360,7 +360,13 @@ int main(int argc, char** argv) {
       std::printf("synced: created %u, overwritten %u, deleted %u, failed %u\n", report.created,
                   report.overwritten, report.deleted, report.failed);
       for (const auto& failure : report.failures) {
-        std::printf("  FAILED %s: %s\n", failure.relPath.c_str(), failure.message.c_str());
+        const char* name = sc::fs::sync_issue_name(failure.code);
+        if (failure.detail.empty()) {
+          std::printf("  FAILED %s: %s\n", failure.relPath.c_str(), name);
+        } else {
+          std::printf("  FAILED %s: %s (%s)\n", failure.relPath.c_str(), name,
+                      failure.detail.c_str());
+        }
       }
       return report.failed == 0 ? 0 : 1;
     }

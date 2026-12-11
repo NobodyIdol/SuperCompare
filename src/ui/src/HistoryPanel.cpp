@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QEvent>
 #include <QFileIconProvider>
 #include <QFileInfo>
 #include <QFont>
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "theme.h"
 
 namespace sc::ui {
@@ -66,10 +68,10 @@ QString timeText(qint64 milliseconds) {
 QString groupText(qint64 milliseconds) {
   const QDate today = QDate::currentDate();
   const QDate date = QDateTime::fromMSecsSinceEpoch(milliseconds).date();
-  if (date == today) return QStringLiteral("今天");
-  if (date == today.addDays(-1)) return QStringLiteral("昨天");
-  if (date >= today.addDays(-7)) return QStringLiteral("本周");
-  return QStringLiteral("更早");
+  if (date == today) return sc::i18n::t("history.group.today");
+  if (date == today.addDays(-1)) return sc::i18n::t("history.group.yesterday");
+  if (date >= today.addDays(-7)) return sc::i18n::t("history.group.thisWeek");
+  return sc::i18n::t("history.group.earlier");
 }
 
 }  // namespace
@@ -179,12 +181,12 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent) {
   headerLayout->setContentsMargins(14, 10, 8, 8);
   headerLayout->setSpacing(8);
 
-  auto* title = new QLabel(QStringLiteral("历史对比"), header);
-  QFont titleFont = title->font();
+  titleLabel_ = new QLabel(sc::i18n::t("history.title"), header);
+  QFont titleFont = titleLabel_->font();
   titleFont.setPixelSize(14);
   titleFont.setWeight(QFont::DemiBold);
-  title->setFont(titleFont);
-  headerLayout->addWidget(title);
+  titleLabel_->setFont(titleFont);
+  headerLayout->addWidget(titleLabel_);
 
   countLabel_ = new QLabel(header);
   countLabel_->setObjectName(QStringLiteral("historyCount"));
@@ -195,18 +197,18 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent) {
   headerLayout->addWidget(countLabel_);
   headerLayout->addStretch(1);
 
-  auto* closeButton = new QToolButton(header);
-  closeButton->setObjectName(QStringLiteral("historyClose"));
-  closeButton->setText(QStringLiteral("✕"));
-  closeButton->setAutoRaise(true);
-  closeButton->setFixedSize(24, 24);
-  closeButton->setToolTip(QStringLiteral("关闭历史对比"));
-  closeButton->setCursor(Qt::PointingHandCursor);
-  QFont closeFont = closeButton->font();
+  closeButton_ = new QToolButton(header);
+  closeButton_->setObjectName(QStringLiteral("historyClose"));
+  closeButton_->setText(QStringLiteral("✕"));
+  closeButton_->setAutoRaise(true);
+  closeButton_->setFixedSize(24, 24);
+  closeButton_->setToolTip(sc::i18n::t("history.close.tooltip"));
+  closeButton_->setCursor(Qt::PointingHandCursor);
+  QFont closeFont = closeButton_->font();
   closeFont.setPixelSize(13);
-  closeButton->setFont(closeFont);
-  headerLayout->addWidget(closeButton);
-  connect(closeButton, &QToolButton::clicked, this, &HistoryPanel::closeRequested);
+  closeButton_->setFont(closeFont);
+  headerLayout->addWidget(closeButton_);
+  connect(closeButton_, &QToolButton::clicked, this, &HistoryPanel::closeRequested);
 
   auto* separator = new QFrame(this);
   separator->setObjectName(QStringLiteral("historySeparator"));
@@ -238,18 +240,18 @@ HistoryPanel::HistoryPanel(QWidget* parent) : QWidget(parent) {
   emptyLayout->setContentsMargins(24, 24, 24, 24);
   emptyLayout->setSpacing(6);
   emptyLayout->addStretch(1);
-  auto* emptyTitle = new QLabel(QStringLiteral("还没有历史对比"), emptyPage_);
-  QFont emptyFont = emptyTitle->font();
+  emptyTitle_ = new QLabel(sc::i18n::t("history.empty.title"), emptyPage_);
+  QFont emptyFont = emptyTitle_->font();
   emptyFont.setPixelSize(14);
   emptyFont.setWeight(QFont::DemiBold);
-  emptyTitle->setFont(emptyFont);
-  emptyTitle->setAlignment(Qt::AlignCenter);
-  emptyLayout->addWidget(emptyTitle);
-  auto* emptyHint = new QLabel(QStringLiteral("完成一次对比后会出现在这里"), emptyPage_);
-  emptyHint->setProperty("dim", true);
-  emptyHint->setWordWrap(true);
-  emptyHint->setAlignment(Qt::AlignCenter);
-  emptyLayout->addWidget(emptyHint);
+  emptyTitle_->setFont(emptyFont);
+  emptyTitle_->setAlignment(Qt::AlignCenter);
+  emptyLayout->addWidget(emptyTitle_);
+  emptyHint_ = new QLabel(sc::i18n::t("history.empty.hint"), emptyPage_);
+  emptyHint_->setProperty("dim", true);
+  emptyHint_->setWordWrap(true);
+  emptyHint_->setAlignment(Qt::AlignCenter);
+  emptyLayout->addWidget(emptyHint_);
   emptyLayout->addStretch(1);
   stack_->addWidget(emptyPage_);
 
@@ -271,6 +273,23 @@ void HistoryPanel::setEntries(const QVector<RecentEntry>& entries) {
   rebuild();
 }
 
+void HistoryPanel::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::LanguageChange) {
+    retranslate();
+  }
+}
+
+void HistoryPanel::retranslate() {
+  if (titleLabel_ != nullptr) titleLabel_->setText(sc::i18n::t("history.title"));
+  if (closeButton_ != nullptr) closeButton_->setToolTip(sc::i18n::t("history.close.tooltip"));
+  if (emptyTitle_ != nullptr) emptyTitle_->setText(sc::i18n::t("history.empty.title"));
+  if (emptyHint_ != nullptr) emptyHint_->setText(sc::i18n::t("history.empty.hint"));
+  // The day headings and the item tooltips are built by rebuild(), so one pass
+  // covers them and the count label.
+  rebuild();
+}
+
 void HistoryPanel::showEvent(QShowEvent* event) {
   // The day headings and clocks age while the panel is closed.
   rebuild();
@@ -280,7 +299,7 @@ void HistoryPanel::showEvent(QShowEvent* event) {
 void HistoryPanel::rebuild() {
   if (list_ == nullptr) return;
   list_->clear();
-  countLabel_->setText(QStringLiteral("共 %1 条").arg(entries_.size()));
+  countLabel_->setText(sc::i18n::t("history.count").arg(entries_.size()));
   if (entries_.isEmpty()) {
     stack_->setCurrentWidget(emptyPage_);
     return;
@@ -323,8 +342,8 @@ void HistoryPanel::rebuild() {
                   provider.icon(QFileInfo(leftExists ? entry.left : entry.right)));
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     item->setToolTip(missing
-                         ? QStringLiteral("路径不存在，请到开始页面移除这条记录")
-                         : QStringLiteral("%1\n%2\n点击打开此对比")
+                         ? sc::i18n::t("history.missing")
+                         : sc::i18n::t("history.item.tooltip")
                                .arg(entry.left, entry.right));
   }
 }

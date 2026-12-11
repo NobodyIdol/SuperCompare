@@ -35,6 +35,7 @@
 #include <functional>
 #include <utility>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "PathPickerDialog.h"
 #include "theme.h"
 
@@ -72,14 +73,14 @@ QString relativeTime(qint64 lastUsedMs) {
   const QDateTime now = QDateTime::currentDateTime();
   const qint64 seconds = used.secsTo(now);
   const qint64 days = used.date().daysTo(now.date());
-  if (seconds < 0) return QStringLiteral("刚刚");
+  if (seconds < 0) return sc::i18n::t("start.relative.now");
   if (days <= 0) {
-    if (seconds < 60) return QStringLiteral("刚刚");
-    if (seconds < 3600) return QStringLiteral("%1 分钟前").arg(seconds / 60);
-    return QStringLiteral("%1 小时前").arg(seconds / 3600);
+    if (seconds < 60) return sc::i18n::t("start.relative.now");
+    if (seconds < 3600) return sc::i18n::t("start.relative.minutes").arg(seconds / 60);
+    return sc::i18n::t("start.relative.hours").arg(seconds / 3600);
   }
-  if (days == 1) return QStringLiteral("昨天");
-  if (days < 7) return QStringLiteral("%1 天前").arg(days);
+  if (days == 1) return sc::i18n::t("start.relative.yesterday");
+  if (days < 7) return sc::i18n::t("start.relative.days").arg(days);
   return used.toString(QStringLiteral("yyyy-MM-dd"));
 }
 
@@ -229,12 +230,12 @@ class DropOverlay final : public QWidget {
     painter.setFont(sideFont);
     painter.setPen(tokenColor(tokens::kTextDim));
     painter.drawText(QRect(area.left() + 10, area.top() + 8, 40, 22),
-                     Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("左"));
+                     Qt::AlignLeft | Qt::AlignVCenter, sc::i18n::t("start.drag.side.left"));
     painter.drawText(QRect(area.right() - 50, area.top() + 8, 40, 22),
-                     Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("右"));
+                     Qt::AlignRight | Qt::AlignVCenter, sc::i18n::t("start.drag.side.right"));
 
     // Centred hint on a pill so it stays readable over the list rows.
-    const QString hint = QStringLiteral("松开以对比");
+    const QString hint = sc::i18n::t("start.drag.drop");
     QFont hintFont = font();
     hintFont.setPixelSize(16);
     hintFont.setWeight(QFont::DemiBold);
@@ -255,7 +256,7 @@ class DropOverlay final : public QWidget {
 }  // namespace
 
 StartPage::StartPage(SessionStore& store, QWidget* parent) : QWidget(parent), store_(store) {
-  setWindowTitle(QString::fromStdString(sc::version_string()) + QStringLiteral(" — 开始"));
+  setWindowTitle(QString::fromStdString(sc::version_string()) + sc::i18n::t("start.windowSuffix"));
   resize(780, 560);
   setMinimumSize(640, 420);
   buildUi();
@@ -280,32 +281,31 @@ void StartPage::buildUi() {
   productFont.setWeight(QFont::DemiBold);
   product->setFont(productFont);
   titles->addWidget(product);
-  auto* subtitle = new QLabel(QStringLiteral("选择两个文件夹或两个文件开始对比"), this);
-  subtitle->setProperty("dim", true);
-  titles->addWidget(subtitle);
+  subtitleLabel_ = new QLabel(sc::i18n::t("start.subtitle"), this);
+  subtitleLabel_->setProperty("dim", true);
+  titles->addWidget(subtitleLabel_);
   header->addLayout(titles, 0);
   header->addStretch(1);
 
-  auto* newButton = new QPushButton(QStringLiteral("新建对比"), this);
-  newButton->setObjectName(QStringLiteral("newComparisonButton"));
-  newButton->setProperty("accent", true);
-  newButton->setMinimumWidth(150);
-  newButton->setMinimumHeight(40);
-  newButton->setToolTip(
-      QStringLiteral("左侧选择文件夹，右侧也只能选文件夹；左侧选择文件，右侧也只能选文件"));
-  newButton->setCursor(Qt::PointingHandCursor);
-  header->addWidget(newButton, 0, Qt::AlignVCenter);
+  newButton_ = new QPushButton(sc::i18n::t("start.new"), this);
+  newButton_->setObjectName(QStringLiteral("newComparisonButton"));
+  newButton_->setProperty("accent", true);
+  newButton_->setMinimumWidth(150);
+  newButton_->setMinimumHeight(40);
+  newButton_->setToolTip(sc::i18n::t("start.new.tooltip"));
+  newButton_->setCursor(Qt::PointingHandCursor);
+  header->addWidget(newButton_, 0, Qt::AlignVCenter);
 
   outer->addLayout(header);
 
   // --- section row: title, count, clear -----------------------------------
   auto* recentRow = new QHBoxLayout();
   recentRow->setSpacing(8);
-  auto* recentTitle = new QLabel(QStringLiteral("最近对比"), this);
-  QFont recentFont = recentTitle->font();
+  recentTitle_ = new QLabel(sc::i18n::t("start.recent"), this);
+  QFont recentFont = recentTitle_->font();
   recentFont.setWeight(QFont::DemiBold);
-  recentTitle->setFont(recentFont);
-  recentRow->addWidget(recentTitle);
+  recentTitle_->setFont(recentFont);
+  recentRow->addWidget(recentTitle_);
   recentRow->addStretch(1);
 
   countLabel_ = new QLabel(this);
@@ -313,7 +313,7 @@ void StartPage::buildUi() {
   countLabel_->setProperty("dim", true);
   recentRow->addWidget(countLabel_);
 
-  clearButton_ = new QPushButton(QStringLiteral("清空列表"), this);
+  clearButton_ = new QPushButton(sc::i18n::t("start.clear"), this);
   clearButton_->setObjectName(QStringLiteral("clearRecentButton"));
   recentRow->addWidget(clearButton_);
 
@@ -353,19 +353,18 @@ void StartPage::buildUi() {
   emptyLayout->setContentsMargins(24, 24, 24, 24);
   emptyLayout->setSpacing(8);
   emptyLayout->addStretch(1);
-  auto* emptyTitle = new QLabel(QStringLiteral("还没有对比记录"), emptyPage_);
-  emptyTitle->setAlignment(Qt::AlignCenter);
-  QFont emptyFont = emptyTitle->font();
+  emptyTitle_ = new QLabel(sc::i18n::t("start.empty.title"), emptyPage_);
+  emptyTitle_->setAlignment(Qt::AlignCenter);
+  QFont emptyFont = emptyTitle_->font();
   emptyFont.setPixelSize(16);
   emptyFont.setWeight(QFont::DemiBold);
-  emptyTitle->setFont(emptyFont);
-  emptyLayout->addWidget(emptyTitle);
-  auto* emptyHint =
-      new QLabel(QStringLiteral("把两个文件夹或两个文件拖到这里开始对比"), emptyPage_);
-  emptyHint->setProperty("dim", true);
-  emptyHint->setAlignment(Qt::AlignCenter);
-  emptyHint->setWordWrap(true);
-  emptyLayout->addWidget(emptyHint);
+  emptyTitle_->setFont(emptyFont);
+  emptyLayout->addWidget(emptyTitle_);
+  emptyHint_ = new QLabel(sc::i18n::t("start.empty.hint"), emptyPage_);
+  emptyHint_->setProperty("dim", true);
+  emptyHint_->setAlignment(Qt::AlignCenter);
+  emptyHint_->setWordWrap(true);
+  emptyLayout->addWidget(emptyHint_);
   emptyLayout->addStretch(1);
   stack_->addWidget(emptyPage_);
 
@@ -374,7 +373,7 @@ void StartPage::buildUi() {
 
   outer->addWidget(stack_, 1);
 
-  connect(newButton, &QPushButton::clicked, this, &StartPage::beginNewComparison);
+  connect(newButton_, &QPushButton::clicked, this, &StartPage::beginNewComparison);
   connect(clearButton_, &QPushButton::clicked, this, [this]() { clearAll(); });
   connect(list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
     if (item != nullptr) openItem(list_->row(item));
@@ -384,6 +383,32 @@ void StartPage::buildUi() {
 }
 
 void StartPage::reload() { rebuildList(); }
+
+void StartPage::changeEvent(QEvent* event) {
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::LanguageChange) {
+    retranslate();
+  }
+}
+
+void StartPage::retranslate() {
+  setWindowTitle(QString::fromStdString(sc::version_string()) + sc::i18n::t("start.windowSuffix"));
+  if (subtitleLabel_ != nullptr) subtitleLabel_->setText(sc::i18n::t("start.subtitle"));
+  if (newButton_ != nullptr) {
+    newButton_->setText(sc::i18n::t("start.new"));
+    newButton_->setToolTip(sc::i18n::t("start.new.tooltip"));
+  }
+  if (recentTitle_ != nullptr) recentTitle_->setText(sc::i18n::t("start.recent"));
+  if (clearButton_ != nullptr) clearButton_->setText(sc::i18n::t("start.clear"));
+  if (emptyTitle_ != nullptr) emptyTitle_->setText(sc::i18n::t("start.empty.title"));
+  if (emptyHint_ != nullptr) emptyHint_->setText(sc::i18n::t("start.empty.hint"));
+  // Rows carry relative times ("昨天", "3 天前") and the missing-path tooltip, so
+  // they are rebuilt rather than patched; the list is small by construction.
+  rebuildList();
+  updateCountLabel();
+  // A hint left over from a half-finished drop would stay in the old language.
+  clearStatusText();
+}
 
 void StartPage::rebuildList() {
   list_->clear();
@@ -396,7 +421,7 @@ void StartPage::rebuildList() {
     item->setData(kPathsRole, QStringLiteral("%1  ⇄  %2").arg(entry.left, entry.right));
     item->setData(kTimeRole, relativeTime(entry.lastUsedMs));
     item->setData(kMissingRole, missing);
-    item->setToolTip(missing ? QStringLiteral("路径不存在")
+    item->setToolTip(missing ? sc::i18n::t("start.item.missing")
                              : QStringLiteral("%1\n%2").arg(entry.left, entry.right));
   }
   updateCountLabel();
@@ -405,7 +430,7 @@ void StartPage::rebuildList() {
 
 void StartPage::updateCountLabel() {
   const int count = store_.entries().size();
-  countLabel_->setText(QStringLiteral("共 %1 条记录").arg(count));
+  countLabel_->setText(sc::i18n::t("start.count").arg(count));
   clearButton_->setEnabled(count > 0);
 }
 
@@ -430,8 +455,8 @@ void StartPage::beginNewComparison() {
   // folder comparison or a file comparison, and the right picker is then
   // restricted to that kind.
   PathPickerDialog leftPicker(
-      QStringLiteral("选择左侧：文件夹或文件"),
-      QStringLiteral("选择左侧的文件夹或文件；右侧只能选择同一类型。"), startDir,
+      sc::i18n::t("start.pick.left"),
+      sc::i18n::t("start.pick.left.hint"), startDir,
       PathKind::Any, this);
   if (leftPicker.exec() != QDialog::Accepted) return;
 
@@ -442,12 +467,12 @@ void StartPage::beginNewComparison() {
   lastPickDir_ = leftIsDirectory ? leftInfo.absoluteFilePath() : leftInfo.absolutePath();
 
   const QString leftName = segmentName(left);
-  const QString title = leftIsDirectory ? QStringLiteral("选择右侧文件夹")
-                                        : QStringLiteral("选择右侧文件");
+  const QString title = leftIsDirectory ? sc::i18n::t("start.pick.right.folder")
+                                        : sc::i18n::t("start.pick.right.file");
   const QString hint = leftIsDirectory
-                           ? QStringLiteral("左侧是文件夹「%1」，右侧也只能选择文件夹。")
+                           ? sc::i18n::t("start.pick.right.folderHint")
                                  .arg(leftName)
-                           : QStringLiteral("左侧是文件「%1」，右侧也只能选择文件。")
+                           : sc::i18n::t("start.pick.right.fileHint")
                                  .arg(leftName);
   // Open the right picker in the left item's parent folder, so sibling folders
   // are visible and one click away; the folder step then preselects the left
@@ -487,11 +512,11 @@ void StartPage::openItem(int row) {
 }
 
 void StartPage::showMissingPathPrompt(int row) {
-  QMessageBox box(QMessageBox::Question, QStringLiteral("路径不存在"),
-                  QStringLiteral("这条对比记录的路径已经不存在，是否将它从最近对比中移除？"),
+  QMessageBox box(QMessageBox::Question, sc::i18n::t("start.item.missing"),
+                  sc::i18n::t("start.missing.question"),
                   QMessageBox::NoButton, this);
-  auto* removeButton = box.addButton(QStringLiteral("移除"), QMessageBox::AcceptRole);
-  auto* cancelButton = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+  auto* removeButton = box.addButton(sc::i18n::t("common.remove"), QMessageBox::AcceptRole);
+  auto* cancelButton = box.addButton(sc::i18n::t("common.cancel"), QMessageBox::RejectRole);
   box.setDefaultButton(cancelButton);
   box.setEscapeButton(cancelButton);
   box.exec();
@@ -506,12 +531,12 @@ void StartPage::removeItem(int row) {
 
 void StartPage::clearAll() {
   if (store_.entries().isEmpty()) return;
-  QMessageBox box(QMessageBox::Question, QStringLiteral("清空最近对比"),
-                  QStringLiteral("确定要清空全部 %1 条最近对比记录吗？")
+  QMessageBox box(QMessageBox::Question, sc::i18n::t("start.clear.title"),
+                  sc::i18n::t("start.clear.question")
                       .arg(store_.entries().size()),
                   QMessageBox::NoButton, this);
-  auto* clearButton = box.addButton(QStringLiteral("清空"), QMessageBox::DestructiveRole);
-  auto* cancelButton = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+  auto* clearButton = box.addButton(sc::i18n::t("common.clear"), QMessageBox::DestructiveRole);
+  auto* cancelButton = box.addButton(sc::i18n::t("common.cancel"), QMessageBox::RejectRole);
   box.setDefaultButton(cancelButton);
   box.setEscapeButton(cancelButton);
   box.exec();
@@ -526,9 +551,9 @@ void StartPage::showContextMenu(const QPoint& position) {
   const int row = list_->row(item);
 
   QMenu menu(this);
-  QAction* openAction = menu.addAction(QStringLiteral("打开"));
+  QAction* openAction = menu.addAction(sc::i18n::t("common.open"));
   menu.addSeparator();
-  QAction* removeAction = menu.addAction(QStringLiteral("移除"));
+  QAction* removeAction = menu.addAction(sc::i18n::t("common.remove"));
   QAction* chosen = menu.exec(list_->viewport()->mapToGlobal(position));
   if (chosen == openAction) {
     openItem(row);
@@ -755,13 +780,13 @@ void StartPage::handleDrop(const QPoint& areaPosition, const QMimeData* mime) {
     case DropOutcome::Ignore:
       return;
     case DropOutcome::TooMany:
-      setStatusText(QStringLiteral("拖入两个文件夹或两个文件"), true);
+      setStatusText(sc::i18n::t("start.status.drag"), true);
       return;
     case DropOutcome::Mixed:
-      setStatusText(QStringLiteral("不能把文件和文件夹放在一起对比"), true);
+      setStatusText(sc::i18n::t("start.status.mixed"), true);
       return;
     case DropOutcome::Invalid:
-      setStatusText(QStringLiteral("拖入两个文件夹或两个文件"), true);
+      setStatusText(sc::i18n::t("start.status.drag"), true);
       return;
     case DropOutcome::Pending:
       setPendingItem(plan.first);
@@ -795,8 +820,8 @@ void StartPage::hideDropOverlay() {
 void StartPage::setPendingItem(const DroppedItem& item) {
   hasPendingItem_ = true;
   pendingItem_ = item;
-  const QString kind = item.directory ? QStringLiteral("文件夹") : QStringLiteral("文件");
-  setStatusText(QStringLiteral("已选择 %1，再拖入一个%2").arg(segmentName(item.path), kind),
+  const QString kind = item.directory ? sc::i18n::t("start.kind.folder") : sc::i18n::t("start.kind.file");
+  setStatusText(sc::i18n::t("start.status.picked").arg(segmentName(item.path), kind),
                 false);
 }
 

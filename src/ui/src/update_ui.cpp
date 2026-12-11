@@ -14,6 +14,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "supercompare/version.hpp"
 
 namespace sc::ui {
@@ -21,11 +22,46 @@ namespace {
 
 using Phase = sc::api::UpdateStatus::Phase;
 
+using Error = sc::api::UpdateStatus::Error;
+
 sc::api::IUpdateService* g_service = nullptr;
+
+/// The sentence behind a failed update. The kernel reports a code plus the
+/// system's own text; this is where it becomes the user's language. Logs keep
+/// the untranslated `status.error`.
+QString errorText(const sc::api::UpdateStatus& status) {
+  switch (status.errorCode) {
+    case Error::None:
+      return status.error;
+    case Error::Timeout:
+      return sc::i18n::t("error.update.timeout");
+    case Error::NoServer:
+      return sc::i18n::t("error.update.noServer");
+    case Error::ManifestUnsigned:
+      return sc::i18n::t("error.update.manifestUnsigned").arg(status.errorDetail);
+    case Error::ManifestSignatureInvalid:
+      return sc::i18n::t("error.update.manifestSignature");
+    case Error::ManifestInvalid:
+      return sc::i18n::t("error.update.manifestInvalid").arg(status.errorDetail);
+    case Error::UnknownVersion:
+      return sc::i18n::t("error.update.unknownVersion");
+    case Error::CreateDirectoryFailed:
+      return sc::i18n::t("error.update.createDir");
+    case Error::WriteFailed:
+      return sc::i18n::t("error.update.writeFile").arg(status.errorDetail);
+    case Error::WriteFailedPlain:
+      return sc::i18n::t("error.update.writeFileFailed");
+    case Error::DownloadFailed:
+      return sc::i18n::t("error.update.download").arg(status.errorDetail);
+    case Error::DownloadMismatch:
+      return sc::i18n::t("error.update.mismatch");
+  }
+  return status.error;
+}
 
 QString sizeText(qint64 bytes) {
   if (bytes <= 0) {
-    return QStringLiteral("未知大小");
+    return sc::i18n::t("update.size.unknown");
   }
   return QStringLiteral("%1 MB").arg(QString::number(static_cast<double>(bytes) / (1024.0 * 1024.0),
                                                     'f', 1));
@@ -35,23 +71,23 @@ QString sizeText(qint64 bytes) {
 QString headline(const sc::api::UpdateStatus& status) {
   switch (status.phase) {
     case Phase::Idle:
-      return QStringLiteral("尚未检查更新");
+      return sc::i18n::t("update.state.idle");
     case Phase::Checking:
-      return QStringLiteral("正在检查更新…");
+      return sc::i18n::t("update.state.checking");
     case Phase::UpToDate:
-      return QStringLiteral("已是最新版本（内核 %1）")
+      return sc::i18n::t("update.state.uptodate")
           .arg(QString::fromStdString(sc::version()));
     case Phase::Available:
-      return QStringLiteral("发现新版本 %1（%2）")
+      return sc::i18n::t("update.state.available")
           .arg(status.version, sizeText(status.total));
     case Phase::Downloading:
-      return QStringLiteral("正在下载 %1…").arg(status.version);
+      return sc::i18n::t("update.state.downloading").arg(status.version);
     case Phase::Ready:
-      return QStringLiteral("更新 %1 已下载，重启后生效").arg(status.version);
+      return sc::i18n::t("update.state.ready").arg(status.version);
     case Phase::Applying:
-      return QStringLiteral("正在安装更新…");
+      return sc::i18n::t("update.state.applying");
     case Phase::Failed:
-      return QStringLiteral("更新失败");
+      return sc::i18n::t("update.state.failed");
   }
   return QString();
 }
@@ -65,7 +101,7 @@ sc::api::IUpdateService* updateService() { return g_service; }
 void showUpdateDialog(QWidget* parent) {
   QDialog dialog(parent);
   dialog.setObjectName(QStringLiteral("updateDialog"));
-  dialog.setWindowTitle(QStringLiteral("检查更新"));
+  dialog.setWindowTitle(sc::i18n::t("update.title"));
   dialog.setModal(true);
   dialog.setMinimumWidth(460);
 
@@ -73,7 +109,7 @@ void showUpdateDialog(QWidget* parent) {
   layout->setContentsMargins(24, 22, 24, 16);
   layout->setSpacing(10);
 
-  auto* title = new QLabel(QStringLiteral("检查更新"), &dialog);
+  auto* title = new QLabel(sc::i18n::t("update.title"), &dialog);
   QFont titleFont = title->font();
   titleFont.setPixelSize(18);
   titleFont.setWeight(QFont::DemiBold);
@@ -109,15 +145,15 @@ void showUpdateDialog(QWidget* parent) {
   buttons->setContentsMargins(0, 6, 0, 0);
   buttons->setSpacing(8);
 
-  auto* updateButton = new QPushButton(QStringLiteral("立即更新"), &dialog);
+  auto* updateButton = new QPushButton(sc::i18n::t("update.button.update"), &dialog);
   updateButton->setObjectName(QStringLiteral("updateNowButton"));
   updateButton->setProperty("accent", true);
-  auto* restartButton = new QPushButton(QStringLiteral("立即重启"), &dialog);
+  auto* restartButton = new QPushButton(sc::i18n::t("update.button.restart"), &dialog);
   restartButton->setObjectName(QStringLiteral("updateRestartButton"));
   restartButton->setProperty("accent", true);
-  auto* cancelButton = new QPushButton(QStringLiteral("取消"), &dialog);
+  auto* cancelButton = new QPushButton(sc::i18n::t("common.cancel"), &dialog);
   cancelButton->setObjectName(QStringLiteral("updateCancelButton"));
-  auto* closeButton = new QPushButton(QStringLiteral("关闭"), &dialog);
+  auto* closeButton = new QPushButton(sc::i18n::t("common.close"), &dialog);
   closeButton->setObjectName(QStringLiteral("updateCloseButton"));
   closeButton->setDefault(true);
 
@@ -130,13 +166,13 @@ void showUpdateDialog(QWidget* parent) {
 
   sc::api::IUpdateService* service = g_service;
   if (service == nullptr) {
-    headlineLabel->setText(QStringLiteral("当前版本不支持在线更新"));
+    headlineLabel->setText(sc::i18n::t("update.noOnline"));
     updateButton->setEnabled(false);
   }
 
   const auto applyStatus = [&](const sc::api::UpdateStatus& status) {
     headlineLabel->setText(headline(status));
-    current->setText(QStringLiteral("内核 %1 · Qt %2")
+    current->setText(sc::i18n::t("update.versions")
                          .arg(QString::fromStdString(sc::version()), QString::fromLatin1(qVersion())));
     notesLabel->setText(status.notes);
     notesLabel->setVisible(!status.notes.isEmpty());
@@ -149,7 +185,7 @@ void showUpdateDialog(QWidget* parent) {
     }
 
     errorLabel->setVisible(status.phase == Phase::Failed);
-    errorLabel->setText(status.error);
+    errorLabel->setText(errorText(status));
 
     updateButton->setEnabled(status.phase == Phase::Available);
     updateButton->setVisible(status.phase != Phase::Ready);

@@ -24,6 +24,7 @@ class QComboBox;
 class QEvent;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QModelIndex;
 class QProgressBar;
 class QPushButton;
@@ -84,6 +85,10 @@ class MainWindow final : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  /// QEvent::LanguageChange arrives here after sc::ui::applyLanguage() broadcast
+  /// the switch; a menu cannot be queried for its texts, so the window rebuilds
+  /// its own.
+  void changeEvent(QEvent* event) override;
   /// Gives Del, Space and the unmodified arrow keys back to the path/ignore
   /// editors: accepting ShortcutOverride suppresses the window-level shortcuts
   /// so the line edit keeps its normal editing behaviour. Alt+Left / Alt+Right
@@ -122,6 +127,12 @@ class MainWindow final : public QMainWindow {
   void updateThemeActions();
   /// Re-applies colours that widgets cached at construction time.
   void handleThemeChanged();
+
+  // --- language ------------------------------------------------------------
+  /// Re-applies every static text from the active language pack. Dynamic texts
+  /// (counts, progress, statistics) are refreshed by the functions that own
+  /// them, which this calls too.
+  void retranslate();
 
   /// Navigation and help that the shortcut system needs.
   void selectNextDifference();
@@ -205,6 +216,22 @@ class MainWindow final : public QMainWindow {
   QLabel* countsLabel_ = nullptr;
   QLabel* statsLabel_ = nullptr;
   QProgressBar* progressBar_ = nullptr;
+
+  /// Static labels and menu entries that retranslate() rewrites; the actions
+  /// whose text comes from the shared shortcut table are refreshed through
+  /// updateMarkActions() instead.
+  QLabel* leftLabel_ = nullptr;
+  QLabel* rightLabel_ = nullptr;
+  QLabel* ignoreLabel_ = nullptr;
+  QMenu* fileMenu_ = nullptr;
+  QMenu* themeMenu_ = nullptr;
+  QMenu* helpMenu_ = nullptr;
+  QMenu* languageMenu_ = nullptr;
+  QAction* newComparisonAction_ = nullptr;
+  QAction* startPageAction_ = nullptr;
+  QAction* shortcutsAction_ = nullptr;
+  QAction* updateAction_ = nullptr;
+  QAction* aboutAction_ = nullptr;
 
   QAction* copyToRightAction_ = nullptr;
   QAction* copyToLeftAction_ = nullptr;

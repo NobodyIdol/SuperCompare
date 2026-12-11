@@ -28,7 +28,20 @@ set_target_properties(supercompare PROPERTIES
   OUTPUT_NAME "SuperCompare"
   WIN32_EXECUTABLE TRUE)
 
-target_link_libraries(supercompare PRIVATE Qt6::Widgets SuperCompare::updater)
+target_link_libraries(supercompare PRIVATE Qt6::Widgets SuperCompare::updater SuperCompare::i18n)
+
+# The launcher speaks before the interface module exists: "找不到界面模块" is the
+# one message it draws itself, and it must already be in the user's language. The
+# packs are embedded here for the same reason the module embeds them — the
+# packaged copy under ui-pack/i18n wins when it exists.
+qt_add_resources(supercompare "launcher_i18n_resources"
+  PREFIX "/ui-pack/i18n"
+  BASE "${CMAKE_SOURCE_DIR}/src/ui-pack/i18n"
+  FILES
+    ${CMAKE_SOURCE_DIR}/src/ui-pack/i18n/zh-Hans.json
+    ${CMAKE_SOURCE_DIR}/src/ui-pack/i18n/zh-Hant.json
+    ${CMAKE_SOURCE_DIR}/src/ui-pack/i18n/en.json
+)
 
 # Running from the build tree should find the module it just built: the launcher
 # is copied next to the plugin and its ui-pack.

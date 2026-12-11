@@ -5,10 +5,12 @@
 
 #include "SessionStore.h"
 
+class QEvent;
 class QLabel;
 class QListWidget;
 class QShowEvent;
 class QStackedWidget;
+class QToolButton;
 
 namespace sc::ui {
 
@@ -27,6 +29,9 @@ class HistoryPanel final : public QWidget {
   /// Replaces the remembered comparisons. Safe to call while hidden.
   void setEntries(const QVector<RecentEntry>& entries);
 
+  /// Re-applies the headings and the day group labels in the current language.
+  void retranslate();
+
  signals:
   /// A row for an existing path pair was clicked.
   void entryActivated(const RecentEntry& entry);
@@ -35,6 +40,7 @@ class HistoryPanel final : public QWidget {
 
  protected:
   void showEvent(QShowEvent* event) override;
+  void changeEvent(QEvent* event) override;
 
  private:
   class ItemDelegate;
@@ -48,6 +54,10 @@ class HistoryPanel final : public QWidget {
   QListWidget* list_ = nullptr;
   QStackedWidget* stack_ = nullptr;
   QWidget* emptyPage_ = nullptr;
+  QLabel* titleLabel_ = nullptr;
+  QToolButton* closeButton_ = nullptr;
+  QLabel* emptyTitle_ = nullptr;
+  QLabel* emptyHint_ = nullptr;
 };
 
 }  // namespace sc::ui

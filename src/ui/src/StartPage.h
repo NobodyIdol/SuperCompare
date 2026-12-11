@@ -44,6 +44,10 @@ class StartPage final : public QWidget {
   /// this widget and when relative timestamps must be refreshed.
   void reload();
 
+  /// Re-applies every static text in the current language and rebuilds the list
+  /// (the relative times are translated too).
+  void retranslate();
+
  signals:
   /// A folder pair was picked: open a folder comparison.
   void newComparisonRequested(const QString& left, const QString& right);
@@ -63,6 +67,7 @@ class StartPage final : public QWidget {
   void dragLeaveEvent(QDragLeaveEvent* event) override;
   void dropEvent(QDropEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
+  void changeEvent(QEvent* event) override;
 
  private:
   /// One local path of a drop. `areaPosition` is where that item was dropped,
@@ -128,6 +133,13 @@ class StartPage final : public QWidget {
   QPushButton* clearButton_ = nullptr;
   QLabel* statusLabel_ = nullptr;
   QWidget* dropOverlay_ = nullptr;
+  /// Static texts rewritten by retranslate(); the product name itself is a
+  /// brand and stays "SuperCompare" in every language.
+  QLabel* subtitleLabel_ = nullptr;
+  QPushButton* newButton_ = nullptr;
+  QLabel* recentTitle_ = nullptr;
+  QLabel* emptyTitle_ = nullptr;
+  QLabel* emptyHint_ = nullptr;
   bool hasPendingItem_ = false;
   DroppedItem pendingItem_;
   /// True between dragEnter and the matching dragLeave/drop. A drag leave also

@@ -141,6 +141,9 @@ if (-not $QtBin) {
     $kitRoot = Split-Path (Split-Path (Split-Path $qt6Dir))
     $QtBin = Join-Path $kitRoot 'bin'
 }
+# The kit root is where Qt's translations/ directory lives; a caller that passed
+# -QtBin still gets it derived from that path.
+if (-not $kitRoot) { $kitRoot = Split-Path -Parent $QtBin }
 
 Write-Host "SuperCompare $version  (Qt $qtVersion, $toolchain)" -ForegroundColor Cyan
 
@@ -181,6 +184,29 @@ if (-not (Test-Path $windeployqt)) { throw "windeployqt not found at $windeployq
 & $windeployqt --no-translations --no-opengl-sw --no-quick-import `
     (Join-Path $stage 'SuperCompare.exe')
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+# Qt's own widget strings (message-box buttons, the line-edit menu) come from
+# Qt's catalogues, not from our language packs. Only the ones a shipped pack asks
+# for are copied, into the pack so a pack update can change them too.
+$qtTranslations = Join-Path $kitRoot 'translations'
+$qtTranslationStage = Join-Path $packStage 'i18n\qt'
+$packFiles = @(Get-ChildItem (Join-Path $packSource 'i18n') -Filter *.json -ErrorAction SilentlyContinue)
+$wantedCatalogues = @()
+foreach ($packFile in $packFiles) {
+    $document = Get-Content -Raw -Encoding UTF8 $packFile.FullName | ConvertFrom-Json
+    if ($document.qtTranslation) { $wantedCatalogues += "$($document.qtTranslation).qm" }
+}
+if ($wantedCatalogues.Count -gt 0) {
+    New-Item -ItemType Directory -Force -Path $qtTranslationStage | Out-Null
+    foreach ($catalogue in $wantedCatalogues) {
+        $source = Join-Path $qtTranslations $catalogue
+        if (-not (Test-Path $source)) {
+            Write-Host "warning: Qt catalogue $catalogue not found next to the kit" -ForegroundColor Yellow
+            continue
+        }
+        Copy-Item $source $qtTranslationStage
+    }
+}
 
 # ---- the replaceable interface ------------------------------------------------
 # The interface is a module under ui\<version>\, so a package can carry a newer

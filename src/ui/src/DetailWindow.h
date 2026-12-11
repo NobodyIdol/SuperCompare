@@ -57,6 +57,13 @@ class DetailWindow final : public QWidget {
                QWidget* parent = nullptr);
   ~DetailWindow() override;
 
+  /// Re-applies the toolbar texts, the key-column combo and the summaries in the
+  /// current language. Called from changeEvent() on QEvent::LanguageChange.
+  void retranslate();
+
+ protected:
+  void changeEvent(QEvent* event) override;
+
  private:
   enum class ViewMode { Text, Table };
 
@@ -148,6 +155,14 @@ class DetailWindow final : public QWidget {
   QWidget* tableBar_ = nullptr;
   QComboBox* keyColumnCombo_ = nullptr;
   QLabel* tableSummaryLabel_ = nullptr;
+  /// Static labels retranslate() rewrites. The two path labels are ElidedLabel,
+  /// a type local to DetailWindow.cpp; they are stored as QLabel and cast back
+  /// where the full type is visible.
+  QLabel* leftPathLabel_ = nullptr;
+  QLabel* rightPathLabel_ = nullptr;
+  QLabel* dividerLabel_ = nullptr;
+  QPushButton* settingsButton_ = nullptr;
+  QLabel* keyLabel_ = nullptr;
 
   std::thread loadThread_;
   bool closing_ = false;

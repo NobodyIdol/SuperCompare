@@ -14,7 +14,9 @@
 #include <cstdlib>
 #include <string>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "theme.h"
+
 
 namespace {
 
@@ -183,7 +185,7 @@ QString TableView::headerTitle(int displayColumn) const {
   }
   if (column < 0) return QString();
 
-  const QString fallback = QStringLiteral("列 %1").arg(column + 1);
+  const QString fallback = sc::i18n::t("detail.column").arg(column + 1);
   // The core only uses row 0 as a header when both sides have one; with a
   // one-sided file its first row is data, so a placeholder title is correct.
   if (diff_ == nullptr || !diff_->headerUsed || titleSheet == nullptr ||

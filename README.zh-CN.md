@@ -65,6 +65,7 @@ SuperCompare.exe --left 路径\v1 --right 路径\v2
 - [docs/DESIGN.md](docs/DESIGN.md)（中文）——基础设计：定位、架构、引擎选型、UI 令牌、性能预算与里程碑。持续演进的活文档，难以回退的架构决策都附有理由。
 - [docs/DESIGN_CORE.md](docs/DESIGN_CORE.md)（中文）——核心代码设计：数据结构与内存布局、扫描三阶段、差异判定表、测试计划。可直接照此实现。
 - [docs/DESIGN_UI.md](docs/DESIGN_UI.md)（中文）——界面结构决策：窗口模型、对比类型三档、同步流程、进度与暂停。交互稿的约束基线。
+- [docs/DESIGN_I18N.md](docs/DESIGN_I18N.md)（中文）——多语言：语言包格式、查找与回退、即时切换、自加语言与校验脚本。想给 SuperCompare 加一门语言，看这份。
 
 ## 许可证
 

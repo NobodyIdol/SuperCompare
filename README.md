@@ -84,6 +84,10 @@ pipeline, decision tables, test plans — is in
 Settled UI structure decisions — window model, compare modes, sync flow,
 progress and pause — are in [docs/DESIGN_UI.md](docs/DESIGN_UI.md).
 
+Translations are data, not code: [docs/DESIGN_I18N.md](docs/DESIGN_I18N.md)
+covers the language pack format, the lookup and fallback rules, live switching,
+and how to add a language yourself.
+
 ## License
 
 SuperCompare is licensed under the **Apache License, Version 2.0**. See

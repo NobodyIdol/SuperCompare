@@ -30,11 +30,39 @@ struct SyncOp {
   std::uint64_t size{0};
 };
 
+/// Why a mark never became an operation, or why one failed while running.
+///
+/// The engine reports a code, not a sentence: this library must not depend on Qt
+/// and the language of the message is an interface concern. `detail` carries the
+/// system's own words (`ec.message()`, a Win32 error number) untranslated, which
+/// is what belongs in a log; the interface composes the two.
+enum class SyncIssueCode : std::uint8_t {
+  None,
+  /// A directory was marked: the interface is expected to expand it first.
+  DirectoryNotExpanded,
+  LeftMissingForCopy,
+  RightMissingForCopy,
+  LeftMissingForDelete,
+  RightMissingForDelete,
+  SameRoots,
+  CreateTargetDirectoryFailed,
+  CopyFailed,
+  ReplaceFailed,
+  RecycleFailed,
+  DeleteFailed,
+  DeleteMissing,
+};
+
+/// Stable English name of an issue code, for logs and the command line. The
+/// interface composes its own translated sentence; this never reaches a label.
+[[nodiscard]] const char* sync_issue_name(SyncIssueCode code);
+
 /// Why an entry could not be turned into an operation (directory mark, wrong
 /// side, ...). These never reach execute_sync().
 struct SyncPlanIssue {
   std::string relPath;
-  std::string reason;
+  SyncIssueCode code{SyncIssueCode::None};
+  std::string detail;
 };
 
 struct SyncPlan {
@@ -57,7 +85,9 @@ struct SyncItemResult {
   std::string relPath;
   SyncAction action{SyncAction::None};
   bool ok{false};
-  std::string message;
+  /// Why it failed; `None` when `ok` is true.
+  SyncIssueCode code{SyncIssueCode::None};
+  std::string detail;
 };
 
 struct SyncReport {

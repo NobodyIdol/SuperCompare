@@ -57,12 +57,14 @@
 #include "supercompare/fs/scan_result.hpp"
 #include "supercompare/fs/scanner.hpp"
 #include "supercompare/fs/sync.hpp"
+#include "supercompare/i18n/language_manager.hpp"
 #include "supercompare/util/progress.hpp"
 
 #include "AboutDialog.h"
 #include "DetailWindow.h"
 #include "FolderCompareModel.h"
 #include "HistoryPanel.h"
+#include "language.h"
 #include "ShortcutsDialog.h"
 #include "theme.h"
 #include "update_ui.h"
@@ -77,6 +79,9 @@ constexpr std::uint64_t kProgressChunk = 4096;
 /// how many operations the plan contains.
 constexpr std::uint32_t kSyncProgressPosts = 50;
 
+/// Minimum width of the two 浏览… buttons. A minimum, not a fixed width: "Browse…"
+/// is wider than 浏览…, and a user-supplied language can be wider still — a
+/// clipped button label is the kind of bug that only shows up after translation.
 constexpr int kBrowseButtonWidth = 70;
 constexpr int kSizeColumnWidth = 88;
 constexpr int kTimeColumnWidth = 158;
@@ -199,9 +204,9 @@ QString directionText(sc::fs::SyncAction action) {
     case sc::fs::SyncAction::CopyToLeft:
       return QStringLiteral("\u2190");  // "←"
     case sc::fs::SyncAction::DeleteLeft:
-      return QStringLiteral("删除左");
+      return sc::i18n::t("sync.direction.deleteLeft");
     case sc::fs::SyncAction::DeleteRight:
-      return QStringLiteral("删除右");
+      return sc::i18n::t("sync.direction.deleteRight");
   }
   return {};
 }
@@ -212,12 +217,48 @@ QString operationText(const sc::fs::SyncOp& op) {
       break;
     case sc::fs::SyncAction::CopyToRight:
     case sc::fs::SyncAction::CopyToLeft:
-      return op.overwrite ? QStringLiteral("覆盖") : QStringLiteral("新建");
+      return op.overwrite ? sc::i18n::t("sync.op.overwrite") : sc::i18n::t("sync.op.create");
     case sc::fs::SyncAction::DeleteLeft:
     case sc::fs::SyncAction::DeleteRight:
-      return QStringLiteral("删除");
+      return sc::i18n::t("sync.op.delete");
   }
   return {};
+}
+
+/// The words for one sync issue. The engine reports a code plus the system's own
+/// error text; the sentence that wraps it belongs here, where the language is
+/// known.
+QString syncIssueText(sc::fs::SyncIssueCode code, const std::string& detail) {
+  const QString raw = QString::fromStdString(detail);
+  switch (code) {
+    case sc::fs::SyncIssueCode::DirectoryNotExpanded:
+      return sc::i18n::t("error.sync.directoryExpansion");
+    case sc::fs::SyncIssueCode::LeftMissingForCopy:
+      return sc::i18n::t("error.sync.leftMissing");
+    case sc::fs::SyncIssueCode::RightMissingForCopy:
+      return sc::i18n::t("error.sync.rightMissing");
+    case sc::fs::SyncIssueCode::LeftMissingForDelete:
+      return sc::i18n::t("error.sync.deleteLeftMissing");
+    case sc::fs::SyncIssueCode::RightMissingForDelete:
+      return sc::i18n::t("error.sync.deleteRightMissing");
+    case sc::fs::SyncIssueCode::SameRoots:
+      return sc::i18n::t("error.sync.sameRoots");
+    case sc::fs::SyncIssueCode::CreateTargetDirectoryFailed:
+      return sc::i18n::t("error.sync.createDir").arg(raw);
+    case sc::fs::SyncIssueCode::CopyFailed:
+      return sc::i18n::t("error.sync.copy").arg(raw);
+    case sc::fs::SyncIssueCode::ReplaceFailed:
+      return sc::i18n::t("error.sync.replace").arg(raw);
+    case sc::fs::SyncIssueCode::RecycleFailed:
+      return sc::i18n::t("error.sync.recycle").arg(raw);
+    case sc::fs::SyncIssueCode::DeleteFailed:
+      return sc::i18n::t("error.sync.delete").arg(raw);
+    case sc::fs::SyncIssueCode::DeleteMissing:
+      return sc::i18n::t("error.sync.deleteMissing");
+    case sc::fs::SyncIssueCode::None:
+      break;
+  }
+  return raw;
 }
 
 /// The direction Space applies to an unmarked row: a file that is only on the
@@ -246,7 +287,7 @@ sc::fs::SyncAction suggestedMark(const sc::fs::Entry& entry) {
 /// plan contains at least one operation.
 bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
   QDialog dialog(parent);
-  dialog.setWindowTitle(QStringLiteral("同步预览"));
+  dialog.setWindowTitle(sc::i18n::t("sync.preview.title"));
   dialog.setMinimumSize(760, 500);
   dialog.resize(860, 560);
 
@@ -254,7 +295,7 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
   layout->setContentsMargins(12, 12, 12, 10);
   layout->setSpacing(8);
 
-  auto* header = new QLabel(QStringLiteral("新建 %1 · 覆盖 %2 · 删除 %3")
+  auto* header = new QLabel(sc::i18n::t("sync.preview.summary")
                                 .arg(grouped(plan.created), grouped(plan.overwritten),
                                      grouped(plan.deleted)),
                             &dialog);
@@ -262,8 +303,7 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
   layout->addWidget(header);
 
   auto* hint = new QLabel(
-      QStringLiteral("删除的文件会移入回收站；覆盖后保留源文件的时间戳。\n"
-                     "标记方向：%1 / %2，%3 切换标记。")
+      sc::i18n::t("sync.preview.hint")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::CopyToRight),
                sc::shortcuts::keysText(sc::shortcuts::Id::CopyToLeft),
                sc::shortcuts::keysText(sc::shortcuts::Id::ToggleMark)),
@@ -273,7 +313,7 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
 
   auto* table = new QTableWidget(static_cast<int>(plan.ops.size()), 3, &dialog);
   table->setHorizontalHeaderLabels(
-      {QStringLiteral("方向"), QStringLiteral("操作"), QStringLiteral("路径")});
+      {sc::i18n::t("sync.preview.column.direction"), sc::i18n::t("sync.preview.column.operation"), sc::i18n::t("sync.preview.column.path")});
   table->verticalHeader()->setVisible(false);
   table->setEditTriggers(QAbstractItemView::NoEditTriggers);
   table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -299,7 +339,7 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
 
   if (!plan.issues.empty()) {
     auto* issuesLabel = new QLabel(
-        QStringLiteral("无法执行的标记（%1 项）").arg(grouped(plan.issues.size())), &dialog);
+        sc::i18n::t("sync.preview.issues").arg(grouped(plan.issues.size())), &dialog);
     issuesLabel->setProperty("dim", true);
     layout->addWidget(issuesLabel);
 
@@ -308,16 +348,16 @@ bool confirmSyncPlan(QWidget* parent, const sc::fs::SyncPlan& plan) {
     for (const sc::fs::SyncPlanIssue& issue : plan.issues) {
       issues->addItem(QStringLiteral("%1 — %2")
                           .arg(QString::fromStdString(issue.relPath),
-                               QString::fromStdString(issue.reason)));
+                               syncIssueText(issue.code, issue.detail)));
     }
     layout->addWidget(issues, 0);
   }
 
   auto* buttons = new QDialogButtonBox(&dialog);
-  auto* cancelButton = buttons->addButton(QStringLiteral("取消"), QDialogButtonBox::RejectRole);
+  auto* cancelButton = buttons->addButton(sc::i18n::t("common.cancel"), QDialogButtonBox::RejectRole);
   // The accent property must be set before the button is polished; the button
   // created by addButton(text, role) is already polished, so build it here.
-  auto* executeButton = new QPushButton(QStringLiteral("执行同步"));
+  auto* executeButton = new QPushButton(sc::i18n::t("sync.preview.execute"));
   executeButton->setProperty("accent", true);
   buttons->addButton(executeButton, QDialogButtonBox::AcceptRole);
   executeButton->setEnabled(!plan.ops.empty());
@@ -337,7 +377,7 @@ void showSyncResultDialog(QWidget* parent, const sc::fs::SyncReport& report) {
   const bool hasFailures = !report.failures.empty();
 
   QDialog dialog(parent);
-  dialog.setWindowTitle(QStringLiteral("同步结果"));
+  dialog.setWindowTitle(sc::i18n::t("sync.result.title"));
   dialog.setMinimumWidth(520);
   dialog.resize(hasFailures ? 680 : 540, hasFailures ? 460 : 240);
 
@@ -345,21 +385,21 @@ void showSyncResultDialog(QWidget* parent, const sc::fs::SyncReport& report) {
   layout->setContentsMargins(14, 14, 14, 10);
   layout->setSpacing(8);
 
-  QString summary = QStringLiteral("新建 %1 · 覆盖 %2 · 删除 %3 · 失败 %4")
+  QString summary = sc::i18n::t("sync.result.summary")
                         .arg(grouped(report.created), grouped(report.overwritten),
                              grouped(report.deleted), grouped(report.failed));
   if (report.cancelled > 0) {
-    summary += QStringLiteral(" · 已取消 %1").arg(grouped(report.cancelled));
+    summary += sc::i18n::t("sync.result.cancelled").arg(grouped(report.cancelled));
   }
   auto* summaryLabel = new QLabel(summary, &dialog);
   summaryLabel->setStyleSheet(QStringLiteral("font-weight:600;"));
   layout->addWidget(summaryLabel);
   layout->addWidget(new QLabel(
-      QStringLiteral("耗时 %1 s").arg(QString::number(report.elapsedMs / 1000.0, 'f', 2)),
+      sc::i18n::t("sync.result.elapsed").arg(QString::number(report.elapsedMs / 1000.0, 'f', 2)),
       &dialog));
 
   if (hasFailures) {
-    auto* label = new QLabel(QStringLiteral("失败 %1 项").arg(grouped(report.failures.size())),
+    auto* label = new QLabel(sc::i18n::t("sync.result.failures").arg(grouped(report.failures.size())),
                              &dialog);
     label->setProperty("dim", true);
     layout->addWidget(label);
@@ -369,8 +409,8 @@ void showSyncResultDialog(QWidget* parent, const sc::fs::SyncReport& report) {
       QString text = QStringLiteral("%1  %2")
                          .arg(directionText(failure.action),
                               QString::fromStdString(failure.relPath));
-      if (!failure.message.empty()) {
-        text += QStringLiteral(" — %1").arg(QString::fromStdString(failure.message));
+      if (failure.code != sc::fs::SyncIssueCode::None) {
+        text += QStringLiteral(" — %1").arg(syncIssueText(failure.code, failure.detail));
       }
       list->addItem(text);
     }
@@ -381,7 +421,7 @@ void showSyncResultDialog(QWidget* parent, const sc::fs::SyncReport& report) {
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
   QPushButton* okButton = buttons->button(QDialogButtonBox::Ok);
-  if (okButton != nullptr) okButton->setText(QStringLiteral("确定"));
+  if (okButton != nullptr) okButton->setText(sc::i18n::t("common.ok"));
   QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   layout->addWidget(buttons);
 
@@ -515,65 +555,67 @@ void MainWindow::buildUi() {
   row->setContentsMargins(0, 0, 0, 0);
   row->setSpacing(6);
 
-  row->addWidget(new QLabel(QStringLiteral("左"), toolbar_));
+  leftLabel_ = new QLabel(sc::i18n::t("main.side.left"), toolbar_);
+  row->addWidget(leftLabel_);
 
   leftPathEdit_ = new QLineEdit(toolbar_);
   leftPathEdit_->setObjectName(QStringLiteral("leftPathEdit"));
-  leftPathEdit_->setPlaceholderText(QStringLiteral("选择左侧文件夹…"));
+  leftPathEdit_->setPlaceholderText(sc::i18n::t("main.left.placeholder"));
   leftPathEdit_->setClearButtonEnabled(true);
   row->addWidget(leftPathEdit_, 1);
 
-  browseLeftButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar_);
-  browseLeftButton_->setFixedWidth(kBrowseButtonWidth);
-  browseLeftButton_->setToolTip(QStringLiteral("选择左侧文件夹"));
+  browseLeftButton_ = new QPushButton(sc::i18n::t("common.browse"), toolbar_);
+  browseLeftButton_->setMinimumWidth(kBrowseButtonWidth);
+  browseLeftButton_->setToolTip(sc::i18n::t("main.left.title"));
   row->addWidget(browseLeftButton_);
 
   swapButton_ = new QPushButton(QStringLiteral("\u21C4"), toolbar_);  // "⇄"
   swapButton_->setObjectName(QStringLiteral("swapButton"));
   swapButton_->setFixedWidth(36);
   swapButton_->setToolTip(
-      QStringLiteral("交换左右文件夹 (%1)")
+      sc::i18n::t("main.swap.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::SwapPaths)));
   row->addWidget(swapButton_);
 
-  row->addWidget(new QLabel(QStringLiteral("右"), toolbar_));
+  rightLabel_ = new QLabel(sc::i18n::t("main.side.right"), toolbar_);
+  row->addWidget(rightLabel_);
 
   rightPathEdit_ = new QLineEdit(toolbar_);
   rightPathEdit_->setObjectName(QStringLiteral("rightPathEdit"));
-  rightPathEdit_->setPlaceholderText(QStringLiteral("选择右侧文件夹…"));
+  rightPathEdit_->setPlaceholderText(sc::i18n::t("main.right.placeholder"));
   rightPathEdit_->setClearButtonEnabled(true);
   row->addWidget(rightPathEdit_, 1);
 
-  browseRightButton_ = new QPushButton(QStringLiteral("浏览…"), toolbar_);
-  browseRightButton_->setFixedWidth(kBrowseButtonWidth);
-  browseRightButton_->setToolTip(QStringLiteral("选择右侧文件夹"));
+  browseRightButton_ = new QPushButton(sc::i18n::t("common.browse"), toolbar_);
+  browseRightButton_->setMinimumWidth(kBrowseButtonWidth);
+  browseRightButton_->setToolTip(sc::i18n::t("main.right.title"));
   row->addWidget(browseRightButton_);
 
-  compareButton_ = new QPushButton(QStringLiteral("对比"), toolbar_);
+  compareButton_ = new QPushButton(sc::i18n::t("main.compare"), toolbar_);
   compareButton_->setProperty("accent", true);
   compareButton_->setMinimumWidth(78);
-  compareButton_->setToolTip(QStringLiteral("开始对比 (Enter)"));
+  compareButton_->setToolTip(sc::i18n::t("main.compare.tooltip"));
   actionRow->addWidget(compareButton_);
 
-  refreshButton_ = new QPushButton(QStringLiteral("刷新"), toolbar_);
+  refreshButton_ = new QPushButton(sc::i18n::t("main.refresh"), toolbar_);
   refreshButton_->setToolTip(
-      QStringLiteral("重新扫描当前左右文件夹 (%1)")
+      sc::i18n::t("main.refresh.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::Refresh)));
   actionRow->addWidget(refreshButton_);
 
   modeCombo_ = new QComboBox(toolbar_);
-  modeCombo_->addItem(QStringLiteral("快速（大小+时间）"),
+  modeCombo_->addItem(sc::i18n::t("main.mode.fast"),
                       static_cast<int>(sc::fs::CompareMode::Fast));
-  modeCombo_->addItem(QStringLiteral("仅时间"), static_cast<int>(sc::fs::CompareMode::TimeOnly));
-  modeCombo_->addItem(QStringLiteral("内容"), static_cast<int>(sc::fs::CompareMode::Content));
+  modeCombo_->addItem(sc::i18n::t("main.mode.time"), static_cast<int>(sc::fs::CompareMode::TimeOnly));
+  modeCombo_->addItem(sc::i18n::t("main.mode.content"), static_cast<int>(sc::fs::CompareMode::Content));
   modeCombo_->setMinimumWidth(150);
   modeCombo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-  modeCombo_->setToolTip(QStringLiteral("对比模式"));
+  modeCombo_->setToolTip(sc::i18n::t("main.mode.tooltip"));
   actionRow->addWidget(modeCombo_);
 
-  differencesOnlyCheck_ = new QCheckBox(QStringLiteral("只显示差异"), toolbar_);
+  differencesOnlyCheck_ = new QCheckBox(sc::i18n::t("main.onlyDifferences"), toolbar_);
   differencesOnlyCheck_->setChecked(true);
-  differencesOnlyCheck_->setToolTip(QStringLiteral("隐藏两侧完全相同的子目录"));
+  differencesOnlyCheck_->setToolTip(sc::i18n::t("main.onlyDifferences.tooltip"));
   actionRow->addWidget(differencesOnlyCheck_);
 
   toolbarLayout->addLayout(actionRow);
@@ -592,37 +634,33 @@ void MainWindow::buildUi() {
   actionRow->addWidget(divider);
   actionRow->addSpacing(6);
 
-  auto* ignoreLabel = new QLabel(QStringLiteral("忽略"), toolbar_);
-  ignoreLabel->setProperty("dim", true);
-  actionRow->addWidget(ignoreLabel);
+  ignoreLabel_ = new QLabel(sc::i18n::t("main.ignore"), toolbar_);
+  ignoreLabel_->setProperty("dim", true);
+  actionRow->addWidget(ignoreLabel_);
 
   ignoreEdit_ = new QLineEdit(toolbar_);
   ignoreEdit_->setObjectName(QStringLiteral("ignoreEdit"));
-  ignoreEdit_->setPlaceholderText(QStringLiteral("忽略规则，分号分隔，如 *.tmp; build/"));
+  ignoreEdit_->setPlaceholderText(sc::i18n::t("main.ignore.placeholder"));
   ignoreEdit_->setClearButtonEnabled(true);
   ignoreEdit_->setToolTip(
-      QStringLiteral("忽略规则，分号分隔，只作用于当前对比会话。\n"
-                     "* 匹配任意字符（不跨目录），** 匹配任意层级目录，? 匹配单个字符。\n"
-                     "以 / 结尾的规则会连同整个目录一起跳过。\n"
-                     "例如：*.tmp; build/; **/node_modules\n"
-                     "点击这里后可用 %1 快速聚焦。")
+      sc::i18n::t("main.ignore.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::FocusIgnoreRules)));
   actionRow->addWidget(ignoreEdit_, 1);
 
   actionRow->addSpacing(8);
 
-  syncCountLabel_ = new QLabel(QStringLiteral("待同步 0 项"), toolbar_);
+  syncCountLabel_ = new QLabel(sc::i18n::t("main.sync.pendingZero"), toolbar_);
   syncCountLabel_->setProperty("dim", true);
   syncCountLabel_->setToolTip(
-      QStringLiteral("%1 复制到右侧，%2 复制到左侧，%3 切换选中行的标记。")
+      sc::i18n::t("main.sync.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::CopyToRight),
                sc::shortcuts::keysText(sc::shortcuts::Id::CopyToLeft),
                sc::shortcuts::keysText(sc::shortcuts::Id::ToggleMark)));
   actionRow->addWidget(syncCountLabel_);
 
-  syncButton_ = new QPushButton(QStringLiteral("同步…"), toolbar_);
+  syncButton_ = new QPushButton(sc::i18n::t("main.sync.button"), toolbar_);
   syncButton_->setEnabled(false);
-  syncButton_->setToolTip(QStringLiteral("预览并执行已标记的同步操作"));
+  syncButton_->setToolTip(sc::i18n::t("main.sync.button.tooltip"));
   actionRow->addWidget(syncButton_);
 
   splitter_ = new QSplitter(Qt::Horizontal, central);
@@ -672,7 +710,7 @@ void MainWindow::buildUi() {
   tabs_->setUsesScrollButtons(true);
   tabs_->tabBar()->setExpanding(false);
   tabs_->tabBar()->setDrawBase(false);
-  tabs_->addTab(folderPage_, QStringLiteral("文件夹对比"));
+  tabs_->addTab(folderPage_, sc::i18n::t("main.tab.folders"));
   // The folder page must stay open; it has no close button of its own.
   tabs_->tabBar()->setTabButton(0, QTabBar::RightSide, nullptr);
   connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeDetailTab);
@@ -689,8 +727,8 @@ void MainWindow::buildUi() {
   statsLabel_ = new QLabel(bar);
   statsLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
-  cancelSyncButton_ = new QPushButton(QStringLiteral("取消同步"), bar);
-  cancelSyncButton_->setToolTip(QStringLiteral("取消尚未执行的同步操作"));
+  cancelSyncButton_ = new QPushButton(sc::i18n::t("main.cancelSync"), bar);
+  cancelSyncButton_->setToolTip(sc::i18n::t("main.cancelSync.tooltip"));
   cancelSyncButton_->setVisible(false);
 
   progressBar_ = new QProgressBar(bar);
@@ -703,7 +741,7 @@ void MainWindow::buildUi() {
   bar->addPermanentWidget(statsLabel_);
   bar->addPermanentWidget(cancelSyncButton_);
   bar->addPermanentWidget(progressBar_);
-  bar->showMessage(QStringLiteral("选择左右文件夹后点击“对比”"));
+  bar->showMessage(sc::i18n::t("main.status.ready"));
 
   swapButton_->setCursor(Qt::PointingHandCursor);
   compareButton_->setCursor(Qt::PointingHandCursor);
@@ -722,63 +760,201 @@ void MainWindow::buildMenu() {
   // The start page owns the entry flow; this menu only asks the controller,
   // which keeps the two window types from reaching into each other. Every
   // key binding comes from the shared table in ShortcutsDialog.h.
-  QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("文件"));
+  fileMenu_ = menuBar()->addMenu(sc::i18n::t("menu.file"));
 
-  auto* newAction = fileMenu->addAction(QStringLiteral("新建对比"));
-  newAction->setObjectName(QStringLiteral("actionNewComparison"));
-  newAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::NewComparison));
-  newAction->setToolTip(
-      QStringLiteral("打开开始页面并新建对比 (%1)")
+  newComparisonAction_ = fileMenu_->addAction(sc::i18n::t("menu.file.new"));
+  newComparisonAction_->setObjectName(QStringLiteral("actionNewComparison"));
+  newComparisonAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::NewComparison));
+  newComparisonAction_->setToolTip(
+      sc::i18n::t("menu.file.new.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::NewComparison)));
-  connect(newAction, &QAction::triggered, this, &MainWindow::newComparisonRequested);
+  connect(newComparisonAction_, &QAction::triggered, this, &MainWindow::newComparisonRequested);
 
-  auto* startAction = fileMenu->addAction(QStringLiteral("开始页面"));
-  startAction->setToolTip(QStringLiteral("显示开始页面"));
-  connect(startAction, &QAction::triggered, this, &MainWindow::showStartPageRequested);
+  startPageAction_ = fileMenu_->addAction(sc::i18n::t("menu.file.startPage"));
+  startPageAction_->setToolTip(sc::i18n::t("menu.file.startPage.tooltip"));
+  connect(startPageAction_, &QAction::triggered, this, &MainWindow::showStartPageRequested);
 
-  historyAction_ = fileMenu->addAction(QStringLiteral("历史对比"));
+  historyAction_ = fileMenu_->addAction(sc::i18n::t("menu.file.history"));
   historyAction_->setObjectName(QStringLiteral("actionHistory"));
   historyAction_->setCheckable(true);
   historyAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::History));
   historyAction_->setToolTip(
-      QStringLiteral("在右侧显示最近对比 (%1)")
+      sc::i18n::t("menu.file.history.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::History)));
   connect(historyAction_, &QAction::toggled, this, &MainWindow::setHistoryPanelVisible);
 
   // --- theme ---------------------------------------------------------------
-  QMenu* themeMenu = menuBar()->addMenu(QStringLiteral("主题"));
+  themeMenu_ = menuBar()->addMenu(sc::i18n::t("menu.theme"));
 
-  themeToggleAction_ = themeMenu->addAction(QStringLiteral("主题切换"));
+  themeToggleAction_ = themeMenu_->addAction(sc::i18n::t("menu.theme.toggle"));
   themeToggleAction_->setObjectName(QStringLiteral("actionToggleTheme"));
   connect(themeToggleAction_, &QAction::triggered, this, &MainWindow::toggleTheme);
 
-  followSystemAction_ = themeMenu->addAction(QStringLiteral("跟随系统"));
+  followSystemAction_ = themeMenu_->addAction(sc::i18n::t("menu.theme.followSystem"));
   followSystemAction_->setObjectName(QStringLiteral("actionFollowSystemTheme"));
   followSystemAction_->setCheckable(true);
   followSystemAction_->setChecked(sc::ui::themePreference().followSystem);
-  followSystemAction_->setToolTip(QStringLiteral("勾选后使用系统的浅色 / 深色设置"));
+  followSystemAction_->setToolTip(sc::i18n::t("menu.theme.followSystem.tooltip"));
   connect(followSystemAction_, &QAction::toggled, this, &MainWindow::setFollowSystemTheme);
   updateThemeActions();
 
-  QMenu* helpMenu = menuBar()->addMenu(QStringLiteral("帮助"));
+  helpMenu_ = menuBar()->addMenu(sc::i18n::t("menu.help"));
 
-  auto* shortcutsAction = helpMenu->addAction(QStringLiteral("快捷键"));
-  shortcutsAction->setObjectName(QStringLiteral("actionShowShortcuts"));
-  shortcutsAction->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::ShowShortcuts));
-  shortcutsAction->setToolTip(
-      QStringLiteral("显示全部快捷键 (%1)")
+  shortcutsAction_ = helpMenu_->addAction(sc::i18n::t("menu.help.shortcuts"));
+  shortcutsAction_->setObjectName(QStringLiteral("actionShowShortcuts"));
+  shortcutsAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::ShowShortcuts));
+  shortcutsAction_->setToolTip(
+      sc::i18n::t("menu.help.shortcuts.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ShowShortcuts)));
-  connect(shortcutsAction, &QAction::triggered, this, &MainWindow::showShortcuts);
+  connect(shortcutsAction_, &QAction::triggered, this, &MainWindow::showShortcuts);
 
-  auto* updateAction = helpMenu->addAction(QStringLiteral("检查更新"));
-  updateAction->setObjectName(QStringLiteral("actionCheckUpdate"));
-  updateAction->setToolTip(QStringLiteral("检查是否有新的界面更新（不重装、不换包）"));
-  connect(updateAction, &QAction::triggered, this, [this]() { sc::ui::showUpdateDialog(this); });
+  updateAction_ = helpMenu_->addAction(sc::i18n::t("menu.help.update"));
+  updateAction_->setObjectName(QStringLiteral("actionCheckUpdate"));
+  updateAction_->setToolTip(sc::i18n::t("menu.help.update.tooltip"));
+  connect(updateAction_, &QAction::triggered, this, [this]() { sc::ui::showUpdateDialog(this); });
 
-  auto* aboutAction = helpMenu->addAction(QStringLiteral("关于"));
-  aboutAction->setObjectName(QStringLiteral("actionAbout"));
-  aboutAction->setToolTip(QStringLiteral("版本、许可证与第三方声明"));
-  connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
+  // 帮助 › 语言: the language pack picker. The submenu rebuilds itself every time
+  // it opens, so a pack dropped into the user folder appears without a restart.
+  languageMenu_ = sc::ui::createLanguageMenu(helpMenu_, QStringLiteral("menuLanguage"));
+  helpMenu_->addMenu(languageMenu_);
+
+  aboutAction_ = helpMenu_->addAction(sc::i18n::t("menu.help.about"));
+  aboutAction_->setObjectName(QStringLiteral("actionAbout"));
+  aboutAction_->setToolTip(sc::i18n::t("menu.help.about.tooltip"));
+  connect(aboutAction_, &QAction::triggered, this, &MainWindow::showAbout);
+}
+
+// --- language --------------------------------------------------------------
+
+void MainWindow::changeEvent(QEvent* event) {
+  QMainWindow::changeEvent(event);
+  if (event->type() == QEvent::LanguageChange) {
+    retranslate();
+  }
+}
+
+void MainWindow::retranslate() {
+  // Menus first: QMenu::setTitle() also updates the action that owns the
+  // submenu, so 文件 / 主题 / 帮助 follow without touching the menu bar.
+  if (fileMenu_ != nullptr) fileMenu_->setTitle(sc::i18n::t("menu.file"));
+  if (themeMenu_ != nullptr) themeMenu_->setTitle(sc::i18n::t("menu.theme"));
+  if (helpMenu_ != nullptr) helpMenu_->setTitle(sc::i18n::t("menu.help"));
+  if (languageMenu_ != nullptr) sc::ui::refreshLanguageMenu(languageMenu_);
+
+  if (newComparisonAction_ != nullptr) {
+    newComparisonAction_->setText(sc::i18n::t("menu.file.new"));
+    newComparisonAction_->setToolTip(
+        sc::i18n::t("menu.file.new.tooltip")
+            .arg(sc::shortcuts::keysText(sc::shortcuts::Id::NewComparison)));
+  }
+  if (startPageAction_ != nullptr) {
+    startPageAction_->setText(sc::i18n::t("menu.file.startPage"));
+    startPageAction_->setToolTip(sc::i18n::t("menu.file.startPage.tooltip"));
+  }
+  if (historyAction_ != nullptr) {
+    historyAction_->setText(sc::i18n::t("menu.file.history"));
+    historyAction_->setToolTip(
+        sc::i18n::t("menu.file.history.tooltip")
+            .arg(sc::shortcuts::keysText(sc::shortcuts::Id::History)));
+  }
+  if (themeToggleAction_ != nullptr) themeToggleAction_->setText(sc::i18n::t("menu.theme.toggle"));
+  if (followSystemAction_ != nullptr) {
+    followSystemAction_->setText(sc::i18n::t("menu.theme.followSystem"));
+    followSystemAction_->setToolTip(sc::i18n::t("menu.theme.followSystem.tooltip"));
+  }
+  if (shortcutsAction_ != nullptr) {
+    shortcutsAction_->setText(sc::i18n::t("menu.help.shortcuts"));
+    shortcutsAction_->setToolTip(
+        sc::i18n::t("menu.help.shortcuts.tooltip")
+            .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ShowShortcuts)));
+  }
+  if (updateAction_ != nullptr) {
+    updateAction_->setText(sc::i18n::t("menu.help.update"));
+    updateAction_->setToolTip(sc::i18n::t("menu.help.update.tooltip"));
+  }
+  if (aboutAction_ != nullptr) {
+    aboutAction_->setText(sc::i18n::t("menu.help.about"));
+    aboutAction_->setToolTip(sc::i18n::t("menu.help.about.tooltip"));
+  }
+
+  // Toolbar.
+  if (leftLabel_ != nullptr) leftLabel_->setText(sc::i18n::t("main.side.left"));
+  if (rightLabel_ != nullptr) rightLabel_->setText(sc::i18n::t("main.side.right"));
+  if (ignoreLabel_ != nullptr) ignoreLabel_->setText(sc::i18n::t("main.ignore"));
+  if (leftPathEdit_ != nullptr) {
+    leftPathEdit_->setPlaceholderText(sc::i18n::t("main.left.placeholder"));
+  }
+  if (rightPathEdit_ != nullptr) {
+    rightPathEdit_->setPlaceholderText(sc::i18n::t("main.right.placeholder"));
+  }
+  if (browseLeftButton_ != nullptr) {
+    browseLeftButton_->setText(sc::i18n::t("common.browse"));
+    browseLeftButton_->setToolTip(sc::i18n::t("main.left.title"));
+  }
+  if (browseRightButton_ != nullptr) {
+    browseRightButton_->setText(sc::i18n::t("common.browse"));
+    browseRightButton_->setToolTip(sc::i18n::t("main.right.title"));
+  }
+  if (swapButton_ != nullptr) {
+    swapButton_->setToolTip(sc::i18n::t("main.swap.tooltip")
+                                .arg(sc::shortcuts::keysText(sc::shortcuts::Id::SwapPaths)));
+  }
+  if (compareButton_ != nullptr) {
+    compareButton_->setText(sc::i18n::t("main.compare"));
+    compareButton_->setToolTip(sc::i18n::t("main.compare.tooltip"));
+  }
+  if (refreshButton_ != nullptr) {
+    refreshButton_->setText(sc::i18n::t("main.refresh"));
+    refreshButton_->setToolTip(sc::i18n::t("main.refresh.tooltip")
+                                   .arg(sc::shortcuts::keysText(sc::shortcuts::Id::Refresh)));
+  }
+  if (modeCombo_ != nullptr) {
+    // Labels are tied to their compare mode data, not to their position, so the
+    // current selection survives the rewrite.
+    const auto setLabel = [this](sc::fs::CompareMode mode, const char* key) {
+      const int index = modeCombo_->findData(static_cast<int>(mode));
+      if (index >= 0) modeCombo_->setItemText(index, sc::i18n::t(key));
+    };
+    setLabel(sc::fs::CompareMode::Fast, "main.mode.fast");
+    setLabel(sc::fs::CompareMode::TimeOnly, "main.mode.time");
+    setLabel(sc::fs::CompareMode::Content, "main.mode.content");
+    modeCombo_->setToolTip(sc::i18n::t("main.mode.tooltip"));
+  }
+  if (differencesOnlyCheck_ != nullptr) {
+    differencesOnlyCheck_->setText(sc::i18n::t("main.onlyDifferences"));
+    differencesOnlyCheck_->setToolTip(sc::i18n::t("main.onlyDifferences.tooltip"));
+  }
+  if (ignoreEdit_ != nullptr) {
+    ignoreEdit_->setPlaceholderText(sc::i18n::t("main.ignore.placeholder"));
+    ignoreEdit_->setToolTip(
+        sc::i18n::t("main.ignore.tooltip")
+            .arg(sc::shortcuts::keysText(sc::shortcuts::Id::FocusIgnoreRules)));
+  }
+  if (syncButton_ != nullptr) {
+    syncButton_->setText(sc::i18n::t("main.sync.button"));
+    syncButton_->setToolTip(sc::i18n::t("main.sync.button.tooltip"));
+  }
+  if (cancelSyncButton_ != nullptr) {
+    cancelSyncButton_->setText(sc::i18n::t("main.cancelSync"));
+    cancelSyncButton_->setToolTip(sc::i18n::t("main.cancelSync.tooltip"));
+  }
+  if (tabs_ != nullptr && tabs_->count() > 0) {
+    tabs_->setTabText(0, sc::i18n::t("main.tab.folders"));
+  }
+
+  // Actions whose text lives in the shared shortcut table.
+  updateThemeActions();
+  updateSyncUi();
+  updateCountsText();
+  updateMarkActions();
+  // The model's column titles and sync tooltips are data, not widget texts.
+  if (model_ != nullptr) model_->refreshLanguage();
+
+  // An untouched status bar still shows the "pick two folders" hint; a running
+  // or finished comparison owns its message and must not be reset to it.
+  if (!scanning_ && !syncing_ && compareLeftRoot_.empty()) {
+    statusBar()->showMessage(sc::i18n::t("main.status.ready"));
+  }
 }
 
 void MainWindow::setSession(const QString& mode, const QStringList& excludes) {
@@ -849,10 +1025,10 @@ void MainWindow::setFollowSystemTheme(bool enabled) {
 void MainWindow::updateThemeActions() {
   if (themeToggleAction_ == nullptr) return;
   const bool light = sc::ui::currentThemeMode() == sc::ui::ThemeMode::Light;
-  themeToggleAction_->setText(light ? QStringLiteral("主题切换（当前：浅色）")
-                                    : QStringLiteral("主题切换（当前：深色）"));
-  themeToggleAction_->setToolTip(light ? QStringLiteral("切换到深色主题")
-                                       : QStringLiteral("切换到浅色（淡黄色）主题"));
+  themeToggleAction_->setText(light ? sc::i18n::t("menu.theme.toggle.currentLight")
+                                    : sc::i18n::t("menu.theme.toggle.currentDark"));
+  themeToggleAction_->setToolTip(light ? sc::i18n::t("menu.theme.toggle.dark")
+                                       : sc::i18n::t("menu.theme.toggle.light"));
   if (followSystemAction_ != nullptr) {
     // setChecked() would re-enter the handler that updated us; the blocker
     // keeps the menu in step with the stored preference.
@@ -895,9 +1071,9 @@ void MainWindow::connectSignals() {
   connect(cancelSyncButton_, &QPushButton::clicked, this, &MainWindow::cancelSync);
 
   connect(browseLeftButton_, &QPushButton::clicked, this,
-          [this]() { browseInto(leftPathEdit_, QStringLiteral("选择左侧文件夹")); });
+          [this]() { browseInto(leftPathEdit_, sc::i18n::t("main.left.title")); });
   connect(browseRightButton_, &QPushButton::clicked, this,
-          [this]() { browseInto(rightPathEdit_, QStringLiteral("选择右侧文件夹")); });
+          [this]() { browseInto(rightPathEdit_, sc::i18n::t("main.right.title")); });
 
   connect(leftPathEdit_, &QLineEdit::returnPressed, this, &MainWindow::startCompare);
   connect(rightPathEdit_, &QLineEdit::returnPressed, this, &MainWindow::startCompare);
@@ -1041,16 +1217,16 @@ void MainWindow::createMarkActions() {
 
   // The deletions have no key of their own: a destructive action belongs in the
   // context menu, not on a keystroke that is easy to hit by accident.
-  deleteLeftAction_ = new QAction(QStringLiteral("删除左侧"), this);
+  deleteLeftAction_ = new QAction(sc::i18n::t("tree.mark.deleteLeft"), this);
   deleteLeftAction_->setObjectName(QStringLiteral("actionMarkDeleteLeft"));
-  deleteLeftAction_->setToolTip(QStringLiteral("将左侧的文件移入回收站"));
+  deleteLeftAction_->setToolTip(sc::i18n::t("tree.mark.deleteLeft.tooltip"));
   connect(deleteLeftAction_, &QAction::triggered, this,
           [this]() { applyMarkAction(sc::fs::SyncAction::DeleteLeft); });
   addAction(deleteLeftAction_);
 
-  deleteRightAction_ = new QAction(QStringLiteral("删除右侧"), this);
+  deleteRightAction_ = new QAction(sc::i18n::t("tree.mark.deleteRight"), this);
   deleteRightAction_->setObjectName(QStringLiteral("actionMarkDeleteRight"));
-  deleteRightAction_->setToolTip(QStringLiteral("将右侧的文件移入回收站"));
+  deleteRightAction_->setToolTip(sc::i18n::t("tree.mark.deleteRight.tooltip"));
   connect(deleteRightAction_, &QAction::triggered, this,
           [this]() { applyMarkAction(sc::fs::SyncAction::DeleteRight); });
   addAction(deleteRightAction_);
@@ -1059,7 +1235,7 @@ void MainWindow::createMarkActions() {
   clearMarksAction_->setObjectName(QStringLiteral("actionClearMarks"));
   clearMarksAction_->setShortcut(sc::shortcuts::key(sc::shortcuts::Id::ClearMarks));
   clearMarksAction_->setToolTip(
-      QStringLiteral("清除选中行的标记 (%1)")
+      sc::i18n::t("tree.mark.clear.tooltip")
           .arg(sc::shortcuts::keysText(sc::shortcuts::Id::ClearMarks)));
   connect(clearMarksAction_, &QAction::triggered, this, [this]() { clearMarksInSelection(); });
   addAction(clearMarksAction_);
@@ -1200,9 +1376,9 @@ void MainWindow::openDetailTab(const QString& leftFile, const QString& rightFile
   if (title.isEmpty()) title = relativePath;
   const int index = tabs_->addTab(detail, title);
   tabs_->setTabToolTip(index,
-                       QStringLiteral("%1\n%2\n双击页签切换，✕ 关闭")
-                           .arg(leftFile.isEmpty() ? QStringLiteral("（左侧无此文件）") : leftFile,
-                                rightFile.isEmpty() ? QStringLiteral("（右侧无此文件）")
+                       sc::i18n::t("main.tab.detail.tooltip")
+                           .arg(leftFile.isEmpty() ? sc::i18n::t("main.missing.left") : leftFile,
+                                rightFile.isEmpty() ? sc::i18n::t("main.missing.right")
                                                     : rightFile));
 
   // Qt's built-in close button is a style pixmap that the dark theme cannot
@@ -1214,7 +1390,7 @@ void MainWindow::openDetailTab(const QString& leftFile, const QString& rightFile
   closeButton->setFixedSize(18, 18);
   closeButton->setAutoRaise(true);
   closeButton->setCursor(Qt::ArrowCursor);
-  closeButton->setToolTip(QStringLiteral("关闭页签"));
+  closeButton->setToolTip(sc::i18n::t("main.tab.close.tooltip"));
   connect(closeButton, &QToolButton::clicked, this, [this, detail]() {
     if (tabs_ == nullptr) return;
     const int pageIndex = tabs_->indexOf(detail);
@@ -1459,7 +1635,7 @@ void MainWindow::startCompare() {
   const QString rightText = rightPathEdit_->text().trimmed();
   if (leftText.isEmpty() || rightText.isEmpty()) {
     QMessageBox::information(this, QStringLiteral("SuperCompare"),
-                             QStringLiteral("请先选择左侧和右侧文件夹。"));
+                             sc::i18n::t("main.needBothFolders"));
     return;
   }
   if (worker_.joinable()) worker_.join();
@@ -1490,8 +1666,8 @@ void MainWindow::startCompare() {
   progressBar_->setVisible(true);
   progressBar_->setRange(0, 0);
   setCountsText(QString());
-  setStatsText(QStringLiteral("正在扫描…"));
-  statusBar()->showMessage(QStringLiteral("正在对比…"));
+  setStatsText(sc::i18n::t("main.status.scanning"));
+  statusBar()->showMessage(sc::i18n::t("main.status.comparing"));
 
   worker_ = std::thread([this, job, leftPath, rightPath, options]() {
     ProgressSinkImpl sink(this, job);
@@ -1524,18 +1700,18 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   updateMarkActions();
 
   if (!job) {
-    setStatsText(QStringLiteral("对比失败"));
+    setStatsText(sc::i18n::t("main.status.compareFailed"));
     updateCountsText();
     return;
   }
   if (!job->error.empty()) {
-    setStatsText(QStringLiteral("对比失败"));
+    setStatsText(sc::i18n::t("main.status.compareFailed"));
     updateCountsText();
-    QMessageBox::warning(this, QStringLiteral("对比失败"), QString::fromStdString(job->error));
+    QMessageBox::warning(this, sc::i18n::t("main.status.compareFailed"), QString::fromStdString(job->error));
     return;
   }
   if (!job->result) {
-    setStatsText(QStringLiteral("对比失败"));
+    setStatsText(sc::i18n::t("main.status.compareFailed"));
     updateCountsText();
     return;
   }
@@ -1556,7 +1732,7 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
   leftView_->expandToDepth(0);
   rightView_->expandToDepth(0);
   updateCountsText();
-  setStatsText(QStringLiteral("扫描 %1 个文件 / %2 s")
+  setStatsText(sc::i18n::t("main.status.scanDone")
                    .arg(grouped(scannedFiles), QString::number(elapsedSeconds, 'f', 2)));
 
   // Only now is the comparison real: the controller records it with the mode
@@ -1576,7 +1752,7 @@ void MainWindow::finishScan(const std::shared_ptr<ScanJob>& job) {
 void MainWindow::updateProgress(std::uint64_t scanned) {
   if (!scanning_) return;
   progressBar_->setVisible(true);
-  setStatsText(QStringLiteral("正在扫描… %1 个文件").arg(grouped(scanned)));
+  setStatsText(sc::i18n::t("main.status.scanningCount").arg(grouped(scanned)));
 }
 
 void MainWindow::applyDifferenceFilter(bool enabled) {
@@ -1596,13 +1772,13 @@ void MainWindow::updateCountsText() {
   }
   const sc::fs::Summary& summary = result->summary();
   QString text =
-      QStringLiteral("共 %1 · 相同 %2 · 不同 %3")
+      sc::i18n::t("main.counts.all")
           .arg(grouped(summary.total), grouped(summary.same), grouped(summary.different));
-  if (summary.newer > 0) text += QStringLiteral(" · 较新 %1").arg(grouped(summary.newer));
-  if (summary.older > 0) text += QStringLiteral(" · 较旧 %1").arg(grouped(summary.older));
-  text += QStringLiteral(" · 仅左 %1 · 仅右 %2")
+  if (summary.newer > 0) text += sc::i18n::t("main.counts.newer").arg(grouped(summary.newer));
+  if (summary.older > 0) text += sc::i18n::t("main.counts.older").arg(grouped(summary.older));
+  text += sc::i18n::t("main.counts.only")
               .arg(grouped(summary.leftOnly), grouped(summary.rightOnly));
-  if (summary.error > 0) text += QStringLiteral(" · 错误 %1").arg(grouped(summary.error));
+  if (summary.error > 0) text += sc::i18n::t("main.counts.error").arg(grouped(summary.error));
   setCountsText(text);
 }
 
@@ -1838,7 +2014,7 @@ void MainWindow::updateMarkActions(QTreeView* view) {
 void MainWindow::updateSyncUi() {
   const std::size_t count = model_ != nullptr ? model_->markedCount() : 0;
   if (syncCountLabel_ != nullptr) {
-    syncCountLabel_->setText(QStringLiteral("待同步 %1 项").arg(grouped(count)));
+    syncCountLabel_->setText(sc::i18n::t("main.sync.pending").arg(grouped(count)));
   }
   if (syncButton_ != nullptr) {
     syncButton_->setEnabled(count > 0 && !scanning_ && !syncing_);
@@ -1854,8 +2030,8 @@ void MainWindow::openSyncPreview() {
 
   const sc::fs::SyncPlan plan = sc::fs::plan_sync(*result, model_->marks());
   if (plan.ops.empty() && plan.issues.empty()) {
-    QMessageBox::information(this, QStringLiteral("同步"),
-                             QStringLiteral("没有标记任何可同步的条目。"));
+    QMessageBox::information(this, sc::i18n::t("main.sync.dialogTitle"),
+                             sc::i18n::t("main.sync.nothingMarked"));
     return;
   }
   if (!confirmSyncPlan(this, plan)) return;
@@ -1865,8 +2041,8 @@ void MainWindow::openSyncPreview() {
 void MainWindow::runSync(std::vector<sc::fs::SyncOp> ops) {
   if (syncing_ || scanning_ || ops.empty()) return;
   if (compareLeftRoot_.empty() || compareRightRoot_.empty()) {
-    QMessageBox::warning(this, QStringLiteral("同步"),
-                         QStringLiteral("还没有完成过一次对比，无法同步。"));
+    QMessageBox::warning(this, sc::i18n::t("main.sync.dialogTitle"),
+                         sc::i18n::t("main.sync.notCompared"));
     return;
   }
 
@@ -1884,9 +2060,9 @@ void MainWindow::runSync(std::vector<sc::fs::SyncOp> ops) {
   progressBar_->setRange(0, 0);
   cancelSyncButton_->setVisible(true);
   cancelSyncButton_->setEnabled(true);
-  setStatsText(QStringLiteral("正在同步… 0 / %1").arg(grouped(job->ops.size())));
+  setStatsText(sc::i18n::t("main.status.syncing").arg(grouped(job->ops.size())));
   statusBar()->showMessage(
-      QStringLiteral("正在同步 %1 项…").arg(grouped(job->ops.size())));
+      sc::i18n::t("main.status.syncingItems").arg(grouped(job->ops.size())));
 
   try {
     syncWorker_ = std::thread([this, job]() {
@@ -1913,21 +2089,22 @@ void MainWindow::runSync(std::vector<sc::fs::SyncOp> ops) {
     statusBar()->clearMessage();
     updateSyncUi();
     updateMarkActions();
-    QMessageBox::warning(this, QStringLiteral("同步失败"),
-                         QString::fromStdString(std::string("无法启动同步线程: ") + error.what()));
+    QMessageBox::warning(this, sc::i18n::t("main.status.syncFailed"),
+                         sc::i18n::t("main.sync.threadFailed")
+                             .arg(QString::fromUtf8(error.what())));
   }
 }
 
 void MainWindow::updateSyncProgress(std::uint32_t done, std::uint32_t total) {
   if (!syncing_) return;
-  setStatsText(QStringLiteral("正在同步… %1 / %2").arg(grouped(done), grouped(total)));
+  setStatsText(sc::i18n::t("main.status.syncingProgress").arg(grouped(done), grouped(total)));
 }
 
 void MainWindow::cancelSync() {
   if (!syncing_) return;
   syncCancelRequested_.store(true, std::memory_order_relaxed);
   cancelSyncButton_->setEnabled(false);
-  statusBar()->showMessage(QStringLiteral("正在取消同步…"));
+  statusBar()->showMessage(sc::i18n::t("main.status.cancelling"));
 }
 
 void MainWindow::finishSync(const std::shared_ptr<SyncJob>& job) {
@@ -1946,12 +2123,12 @@ void MainWindow::finishSync(const std::shared_ptr<SyncJob>& job) {
   updateMarkActions();
 
   if (!job) {
-    setStatsText(QStringLiteral("同步失败"));
+    setStatsText(sc::i18n::t("main.status.syncFailed"));
     return;
   }
   if (!job->error.empty()) {
-    setStatsText(QStringLiteral("同步失败"));
-    QMessageBox::warning(this, QStringLiteral("同步失败"), QString::fromStdString(job->error));
+    setStatsText(sc::i18n::t("main.status.syncFailed"));
+    QMessageBox::warning(this, sc::i18n::t("main.status.syncFailed"), QString::fromStdString(job->error));
     startCompare();
     return;
   }

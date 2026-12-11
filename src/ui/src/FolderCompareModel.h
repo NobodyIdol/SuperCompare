@@ -66,6 +66,11 @@ class FolderCompareModel final : public QAbstractItemModel {
   /// switch, because the colours are cached rather than looked up per paint.
   void refreshThemeColors();
 
+  /// Re-queries the column titles and the sync-column tooltips after a language
+  /// switch. A model has no widget to receive QEvent::LanguageChange, so the
+  /// window that owns it calls this.
+  void refreshLanguage();
+
   bool hasResult() const noexcept { return result_ != nullptr; }
   const sc::fs::ScanResult* result() const noexcept { return result_.get(); }
 

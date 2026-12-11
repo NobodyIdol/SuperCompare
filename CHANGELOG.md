@@ -4,6 +4,49 @@ All notable changes to this project are documented here. The format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] — 2026-12-11
+
+The interface now speaks three languages, and a fourth can be a single file.
+
+### Added
+
+- **帮助 › 语言** lists every installed language pack — 简体中文, 繁體中文,
+  English — and switches immediately, without restarting: open windows, the
+  start page and the folder trees retranslate in place. The choice is stored in
+  `QSettings`; "跟随系统" (the default) re-evaluates the OS language on every
+  start.
+- **Language packs are data, not code.** A pack is one JSON file mapping a
+  stable key to its text, so adding a language needs no build and no Qt
+  tooling: drop `<id>.json` into `%LOCALAPPDATA%\SuperCompare\i18n\` and it appears
+  in the menu, with untranslated keys falling back to Chinese instead of
+  showing blanks. The menu's "打开语言包文件夹…" creates the folder and writes a
+  bilingual README with the format and an example.
+- `scripts/check-i18n.ps1` guards the whole thing: it fails when the code asks
+  for a key no pack defines, when a pack's key set or `%1` placeholders differ
+  from the reference, or when a user-visible Chinese literal is left in the
+  interface sources. `-Pack <file>` checks one file for a translator.
+- `--diagnose` now prints the active language, every discovered pack with its
+  source and key count, broken packs with the reason, and the Qt catalogue in
+  use.
+- `--language <id>` starts the application in that language for one run without
+  changing the stored choice. It applies to the windows that already exist, so
+  it takes the same path the menu takes — which is what makes the live switch
+  script-testable (`SuperCompare.exe --left A --right B --language en`).
+
+### Changed
+
+- every user-visible string moved into a pack; the interface layer no longer
+  contains a single Chinese string literal.
+- the default language follows the system locale (Traditional Chinese for
+  `zh_TW`/`zh_HK`/`zh_MO`, Simplified for other Chinese, English for everything
+  else) instead of always starting in Chinese.
+- sync failures and update failures are now reported as **codes** from the
+  engine and the kernel; the interface composes the sentence in the user's
+  language, so `logs/update.log` keeps stable English keywords.
+- the packaged build now ships the two Qt catalogues (`qtbase_zh_CN.qm`,
+  `qtbase_zh_TW.qm`) under `ui-pack/i18n/qt/`, so Qt's own message-box buttons
+  and line-edit menus follow the chosen language too.
+
 ## [0.22.3] — 2026-12-11
 
 A failed update is written down no matter how it was started.
@@ -475,7 +518,7 @@ The start page and remembered comparisons.
 - **Start page window**: shows recent comparisons with the two paths and a
   relative timestamp, a `新建对比` button that asks for the two folders in
   sequence, and an empty state when there is nothing to show.
-- **Recent sessions** persisted to `%APPDATA%/SuperCompare/recent.json`: left and
+- **Recent sessions** persisted to `%LOCALAPPDATA%/SuperCompare/recent.json`: left and
   right roots, compare mode, ignore rules and last use. Upserted by path pair,
   newest first, capped at 20. Opened from the start page, a row restores its
   mode and rules before the first scan.

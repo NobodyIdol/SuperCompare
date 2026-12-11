@@ -41,12 +41,32 @@ struct UpdateStatus {
     Failed,
   };
 
+  /// Why the update failed. The kernel reports a code and the system's own words
+  /// in `errorDetail`; the sentence the user reads is composed by the interface,
+  /// because only the interface knows which language is selected.
+  enum class Error {
+    None,
+    Timeout,
+    NoServer,
+    ManifestUnsigned,
+    ManifestSignatureInvalid,
+    ManifestInvalid,
+    UnknownVersion,
+    CreateDirectoryFailed,
+    WriteFailed,
+    WriteFailedPlain,
+    DownloadFailed,
+    DownloadMismatch,
+  };
+
   Phase phase = Phase::Idle;
   QString version;     ///< Interface version being offered or downloaded.
   qint64 downloaded = 0;
   qint64 total = 0;
   QString notes;       ///< Release notes from the feed, one short line.
-  QString error;       ///< Filled when phase is Failed.
+  QString error;       ///< Filled when phase is Failed; a log line, never shown.
+  Error errorCode = Error::None;
+  QString errorDetail; ///< Untranslated detail behind `errorCode`.
 };
 
 /// The kernel's update machinery, as the interface sees it.

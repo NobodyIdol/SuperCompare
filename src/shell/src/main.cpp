@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "supercompare/kernel_api.hpp"
 #include "supercompare/updater/install.hpp"
 #include "supercompare/updater/service.hpp"
@@ -138,6 +139,12 @@ int main(int argc, char** argv) {
   QApplication::setApplicationVersion(QString::fromStdString(sc::version()));
   QApplication::setOrganizationName(QStringLiteral("SuperCompare"));
 
+  // The launcher carries its own copy of the language packs (CMake embeds them):
+  // the one message it draws itself — "the interface module is missing" — has to
+  // be readable before any interface module exists. settings names are set
+  // above, so the stored preference is found.
+  sc::i18n::initialize();
+
   // Windows are independent top-level widgets and the interface module decides
   // when the process ends, so closing the last window must not quit on its own.
   app.setQuitOnLastWindowClosed(false);
@@ -251,11 +258,7 @@ int main(int argc, char** argv) {
   }
 
   if (!shell) {
-    const QString message =
-        QStringLiteral("找不到界面模块 supercompare_ui.dll。\n\n"
-                       "安装可能不完整：请重新安装，或从官网下载完整包。\n\n"
-                       "查找位置：%1")
-            .arg(installRoot);
+    const QString message = sc::i18n::t("error.uiModule.missing").arg(installRoot);
     report(QStringLiteral("ui module missing under %1\n").arg(installRoot));
     if (!options.diagnose) {
       QMessageBox::critical(nullptr, QStringLiteral("SuperCompare"), message);

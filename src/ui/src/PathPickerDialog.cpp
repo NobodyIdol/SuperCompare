@@ -58,6 +58,7 @@
 #include <functional>
 #include <utility>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "theme.h"
 
 namespace sc::ui {
@@ -78,10 +79,10 @@ QColor tokenColor(const QString& token) { return QColor::fromString(token); }
 
 /// `CSV 文件`, `文件`, or `文件夹` for the type column.
 QString typeLabel(const QFileInfo& info) {
-  if (info.isDir()) return QStringLiteral("文件夹");
+  if (info.isDir()) return sc::i18n::t("picker.type.folder");
   const QString suffix = info.suffix();
-  if (suffix.isEmpty()) return QStringLiteral("文件");
-  return QStringLiteral("%1 文件").arg(suffix.toUpper());
+  if (suffix.isEmpty()) return sc::i18n::t("picker.type.file");
+  return sc::i18n::t("picker.type.fileExt").arg(suffix.toUpper());
 }
 
 QString normalizedPath(const QString& path) {
@@ -103,7 +104,7 @@ bool samePath(const QString& left, const QString& right) {
 /// Explorer's size column: `12 KB`, `3.4 MB`, or `512 字节`.
 QString formatSize(qint64 bytes) {
   if (bytes < 0) return QString();
-  if (bytes < 1024) return QStringLiteral("%1 字节").arg(bytes);
+  if (bytes < 1024) return sc::i18n::t("picker.size.bytes").arg(bytes);
   static const char* const units[] = {"KB", "MB", "GB", "TB"};
   double value = static_cast<double>(bytes);
   int unit = -1;
@@ -135,22 +136,22 @@ QString driveText(const QStorageInfo& storage) {
   QString typeName;
   switch (driveType) {
     case DRIVE_REMOVABLE:
-      typeName = QStringLiteral("可移动磁盘");
+      typeName = sc::i18n::t("picker.drive.removable");
       break;
     case DRIVE_FIXED:
-      typeName = QStringLiteral("本地磁盘");
+      typeName = sc::i18n::t("picker.drive.local");
       break;
     case DRIVE_REMOTE:
-      typeName = QStringLiteral("网络驱动器");
+      typeName = sc::i18n::t("picker.drive.network");
       break;
     case DRIVE_CDROM:
-      typeName = QStringLiteral("光盘驱动器");
+      typeName = sc::i18n::t("picker.drive.optical");
       break;
     case DRIVE_RAMDISK:
-      typeName = QStringLiteral("RAM 磁盘");
+      typeName = sc::i18n::t("picker.drive.ram");
       break;
     default:
-      typeName = QStringLiteral("磁盘");
+      typeName = sc::i18n::t("picker.drive.disk");
       break;
   }
   wchar_t label[256] = {};
@@ -163,7 +164,7 @@ QString driveText(const QStorageInfo& storage) {
   if (name.isEmpty()) name = typeName;
 #else
   name = storage.displayName().trimmed();
-  if (name.isEmpty() || name == root) name = QStringLiteral("磁盘");
+  if (name.isEmpty() || name == root) name = sc::i18n::t("picker.drive.disk");
 #endif
 
   if (root.isEmpty()) return name;
@@ -181,13 +182,13 @@ QVector<QuickAccessEntry> quickAccessEntries() {
     const QString path = QStandardPaths::writableLocation(location);
     if (!path.isEmpty() && QDir(path).exists()) entries.append({label, path});
   };
-  add(QStringLiteral("主文件夹"), QStandardPaths::HomeLocation);
-  add(QStringLiteral("桌面"), QStandardPaths::DesktopLocation);
-  add(QStringLiteral("下载"), QStandardPaths::DownloadLocation);
-  add(QStringLiteral("文档"), QStandardPaths::DocumentsLocation);
-  add(QStringLiteral("图片"), QStandardPaths::PicturesLocation);
-  add(QStringLiteral("音乐"), QStandardPaths::MusicLocation);
-  add(QStringLiteral("视频"), QStandardPaths::MoviesLocation);
+  add(sc::i18n::t("picker.quick.home"), QStandardPaths::HomeLocation);
+  add(sc::i18n::t("picker.quick.desktop"), QStandardPaths::DesktopLocation);
+  add(sc::i18n::t("picker.quick.downloads"), QStandardPaths::DownloadLocation);
+  add(sc::i18n::t("picker.quick.documents"), QStandardPaths::DocumentsLocation);
+  add(sc::i18n::t("picker.quick.pictures"), QStandardPaths::PicturesLocation);
+  add(sc::i18n::t("picker.quick.music"), QStandardPaths::MusicLocation);
+  add(sc::i18n::t("picker.quick.videos"), QStandardPaths::MoviesLocation);
   return entries;
 }
 
@@ -294,13 +295,13 @@ class PathPickerDialog::EntryModel final : public QAbstractTableModel {
     if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return QVariant();
     switch (section) {
       case 0:
-        return QStringLiteral("名称");
+        return sc::i18n::t("picker.column.name");
       case 1:
-        return QStringLiteral("修改日期");
+        return sc::i18n::t("picker.column.date");
       case 2:
-        return QStringLiteral("类型");
+        return sc::i18n::t("picker.column.type");
       case 3:
-        return QStringLiteral("大小");
+        return sc::i18n::t("picker.column.size");
       default:
         return QVariant();
     }
@@ -415,7 +416,7 @@ class PathPickerDialog::EntryModel final : public QAbstractTableModel {
 class PathPickerDialog::EntryTreeView final : public QTreeView {
  public:
   explicit EntryTreeView(QWidget* parent = nullptr)
-      : QTreeView(parent), emptyText_(QStringLiteral("此文件夹为空")) {}
+      : QTreeView(parent), emptyText_(sc::i18n::t("picker.empty")) {}
 
   void setEmptyText(const QString& text) {
     if (emptyText_ == text) return;
@@ -914,11 +915,11 @@ QWidget* PathPickerDialog::buildHeader(const QString& hint) {
   navRow->setSpacing(3);
 
   backButton_ = makeNavButton(QStringLiteral("pathPickerBack"), QStringLiteral("←"),
-                              QStringLiteral("后退 (Alt+←)"));
+                              sc::i18n::t("picker.toolbar.back"));
   forwardButton_ = makeNavButton(QStringLiteral("pathPickerForward"), QStringLiteral("→"),
-                                 QStringLiteral("前进 (Alt+→)"));
+                                 sc::i18n::t("picker.toolbar.forward"));
   upButton_ = makeNavButton(QStringLiteral("pathPickerUp"), QStringLiteral("↑"),
-                            QStringLiteral("上一级 (Alt+↑ / Backspace)"));
+                            sc::i18n::t("picker.toolbar.up"));
   navRow->addWidget(backButton_);
   navRow->addWidget(forwardButton_);
   navRow->addWidget(upButton_);
@@ -930,10 +931,10 @@ QWidget* PathPickerDialog::buildHeader(const QString& hint) {
 
   searchEdit_ = new QLineEdit(header);
   searchEdit_->setObjectName(QStringLiteral("pathPickerSearch"));
-  searchEdit_->setPlaceholderText(QStringLiteral("搜索"));
+  searchEdit_->setPlaceholderText(sc::i18n::t("picker.search.placeholder"));
   searchEdit_->setClearButtonEnabled(true);
   searchEdit_->setFixedWidth(210);
-  searchEdit_->setToolTip(QStringLiteral("按名称搜索当前文件夹"));
+  searchEdit_->setToolTip(sc::i18n::t("picker.search.tooltip"));
   searchEdit_->addAction(searchIcon(), QLineEdit::LeadingPosition);
   navRow->addWidget(searchEdit_);
   layout->addLayout(navRow);
@@ -957,12 +958,12 @@ QWidget* PathPickerDialog::buildHeader(const QString& hint) {
   };
 
   auto* newFolderButton =
-      makeCommandButton(QStringLiteral("pathPickerNewFolder"), QStringLiteral("新建文件夹"),
+      makeCommandButton(QStringLiteral("pathPickerNewFolder"), sc::i18n::t("picker.newFolder"),
                         QStyle::SP_FileDialogNewFolder,
-                        QStringLiteral("在当前文件夹中新建一个文件夹"));
+                        sc::i18n::t("picker.newFolder.tooltip"));
   auto* refreshButton = makeCommandButton(QStringLiteral("pathPickerRefresh"),
-                                          QStringLiteral("刷新"), QStyle::SP_BrowserReload,
-                                          QStringLiteral("重新读取当前文件夹 (F5)"));
+                                          sc::i18n::t("picker.refresh"), QStyle::SP_BrowserReload,
+                                          sc::i18n::t("picker.refresh.tooltip"));
   commandRow->addWidget(newFolderButton);
   commandRow->addWidget(refreshButton);
   commandRow->addSpacing(10);
@@ -1051,7 +1052,7 @@ void PathPickerDialog::populateNavigationPane() {
   QFileIconProvider provider;
 
   auto* quickRoot = new QTreeWidgetItem(navTree_);
-  quickRoot->setText(0, QStringLiteral("快速访问"));
+  quickRoot->setText(0, sc::i18n::t("picker.quick.access"));
   quickRoot->setIcon(0, provider.icon(QFileIconProvider::Folder));
   quickRoot->setFlags(quickRoot->flags() & ~Qt::ItemIsSelectable);
   QFont sectionFont = quickRoot->font(0);
@@ -1067,7 +1068,7 @@ void PathPickerDialog::populateNavigationPane() {
   }
 
   auto* computerRoot = new QTreeWidgetItem(navTree_);
-  computerRoot->setText(0, QStringLiteral("此电脑"));
+  computerRoot->setText(0, sc::i18n::t("picker.quick.computer"));
   computerRoot->setIcon(0, provider.icon(QFileIconProvider::Computer));
   computerRoot->setFlags(computerRoot->flags() & ~Qt::ItemIsSelectable);
   computerRoot->setFont(0, sectionFont);
@@ -1177,16 +1178,16 @@ QWidget* PathPickerDialog::buildStatusBar() {
   infoLabel_->setObjectName(QStringLiteral("pathPickerInfo"));
   layout->addWidget(infoLabel_, 1);
 
-  auto* cancelButton = new QPushButton(QStringLiteral("取消"), status);
+  auto* cancelButton = new QPushButton(sc::i18n::t("common.cancel"), status);
   cancelButton->setObjectName(QStringLiteral("pathPickerCancel"));
   cancelButton->setAutoDefault(false);
   layout->addWidget(cancelButton);
 
-  QString confirmText = QStringLiteral("选择");
+  QString confirmText = sc::i18n::t("picker.select");
   if (kind_ == PathKind::Directory) {
-    confirmText = QStringLiteral("选择文件夹");
+    confirmText = sc::i18n::t("picker.select.folder");
   } else if (kind_ == PathKind::File) {
-    confirmText = QStringLiteral("选择文件");
+    confirmText = sc::i18n::t("picker.select.file");
   }
   okButton_ = new QPushButton(confirmText, status);
   okButton_->setObjectName(QStringLiteral("pathPickerConfirm"));
@@ -1203,12 +1204,12 @@ QWidget* PathPickerDialog::buildStatusBar() {
 
 bool PathPickerDialog::navigateTo(const QString& directory, bool recordHistory) {
   if (directory.isEmpty()) {
-    setErrorText(QStringLiteral("路径为空"));
+    setErrorText(sc::i18n::t("picker.error.emptyPath"));
     return false;
   }
   const QFileInfo info(directory);
   if (!info.exists() || !info.isDir()) {
-    setErrorText(QStringLiteral("文件夹不存在：%1")
+    setErrorText(sc::i18n::t("picker.error.folderMissing")
                      .arg(QDir::toNativeSeparators(directory)));
     return false;
   }
@@ -1270,21 +1271,21 @@ void PathPickerDialog::refresh() {
 
 void PathPickerDialog::createFolder() {
   QDir directory(currentDirectory_);
-  QString name = QStringLiteral("新建文件夹");
+  QString name = sc::i18n::t("picker.newFolder");
   for (int index = 2; directory.exists(name); ++index) {
-    name = QStringLiteral("新建文件夹 (%1)").arg(index);
+    name = sc::i18n::t("picker.newFolder.indexedName").arg(index);
   }
 
   bool accepted = false;
-  const QString input = QInputDialog::getText(this, QStringLiteral("新建文件夹"),
-                                              QStringLiteral("文件夹名称："), QLineEdit::Normal,
+  const QString input = QInputDialog::getText(this, sc::i18n::t("picker.newFolder"),
+                                              sc::i18n::t("picker.newFolder.prompt"), QLineEdit::Normal,
                                               name, &accepted);
   if (!accepted) return;
   const QString folderName = input.trimmed();
   if (folderName.isEmpty()) return;
 
   if (!directory.mkdir(folderName)) {
-    setErrorText(QStringLiteral("无法创建文件夹：%1").arg(folderName));
+    setErrorText(sc::i18n::t("picker.error.createFailed").arg(folderName));
     return;
   }
 
@@ -1312,7 +1313,7 @@ bool PathPickerDialog::commitTypedPath(const QString& text) {
   if (info.isDir()) return navigateTo(info.absoluteFilePath(), true);
   if (info.isFile()) {
     if (kind_ == PathKind::Directory) {
-      setErrorText(QStringLiteral("这里只能选择文件夹"));
+      setErrorText(sc::i18n::t("picker.error.folderOnly"));
       return false;
     }
     if (!navigateTo(info.absolutePath(), true)) return false;
@@ -1322,7 +1323,7 @@ bool PathPickerDialog::commitTypedPath(const QString& text) {
     if (okButton_->isEnabled()) accept();
     return true;
   }
-  setErrorText(QStringLiteral("路径不存在：%1").arg(QDir::toNativeSeparators(value)));
+  setErrorText(sc::i18n::t("picker.error.pathMissing").arg(QDir::toNativeSeparators(value)));
   return false;
 }
 
@@ -1370,12 +1371,12 @@ void PathPickerDialog::updateStatus() {
   const int visible = model_->rowCount();
   const int total = model_->totalCount();
   if (model_->hasNameFilter()) {
-    countLabel_->setText(QStringLiteral("%1 个项目（共 %2 个）").arg(visible).arg(total));
-    tree_->setEmptyText(QStringLiteral("没有找到匹配的项目"));
+    countLabel_->setText(sc::i18n::t("picker.count.filtered").arg(visible).arg(total));
+    tree_->setEmptyText(sc::i18n::t("picker.empty.search"));
   } else {
-    countLabel_->setText(QStringLiteral("%1 个项目").arg(visible));
-    tree_->setEmptyText(kind_ == PathKind::Directory ? QStringLiteral("没有子文件夹")
-                                                     : QStringLiteral("此文件夹为空"));
+    countLabel_->setText(sc::i18n::t("picker.count").arg(visible));
+    tree_->setEmptyText(kind_ == PathKind::Directory ? sc::i18n::t("picker.empty.folders")
+                                                     : sc::i18n::t("picker.empty"));
   }
 
   const QFileInfo selected(selectionPath_);
@@ -1384,26 +1385,26 @@ void PathPickerDialog::updateStatus() {
   if (kind_ == PathKind::Directory) {
     if (selected.exists() && selected.isDir()) {
       confirm = selected.absoluteFilePath();
-      info = QStringLiteral("已选择文件夹：%1").arg(QDir::toNativeSeparators(confirm));
+      info = sc::i18n::t("picker.info.folderChosen").arg(QDir::toNativeSeparators(confirm));
     } else if (!currentDirectory_.isEmpty()) {
       confirm = currentDirectory_;
-      info = QStringLiteral("将选择当前文件夹：%1").arg(QDir::toNativeSeparators(confirm));
+      info = sc::i18n::t("picker.info.folderCurrent").arg(QDir::toNativeSeparators(confirm));
     }
   } else if (kind_ == PathKind::File) {
     if (selected.exists() && selected.isFile()) {
       confirm = selected.absoluteFilePath();
-      info = QStringLiteral("已选择文件：%1").arg(QDir::toNativeSeparators(confirm));
+      info = sc::i18n::t("picker.info.fileChosen").arg(QDir::toNativeSeparators(confirm));
     } else {
-      info = QStringLiteral("请选择一个文件");
+      info = sc::i18n::t("picker.info.pickFile");
     }
   } else if (selected.exists() && selected.isDir()) {
     confirm = selected.absoluteFilePath();
-    info = QStringLiteral("已选择文件夹：%1").arg(QDir::toNativeSeparators(confirm));
+    info = sc::i18n::t("picker.info.folderChosen").arg(QDir::toNativeSeparators(confirm));
   } else if (selected.exists() && selected.isFile()) {
     confirm = selected.absoluteFilePath();
-    info = QStringLiteral("已选择文件：%1").arg(QDir::toNativeSeparators(confirm));
+    info = sc::i18n::t("picker.info.fileChosen").arg(QDir::toNativeSeparators(confirm));
   } else {
-    info = QStringLiteral("请选择一个文件夹或文件");
+    info = sc::i18n::t("picker.info.pickAny");
   }
 
   if (!errorText_.isEmpty()) info = errorText_;

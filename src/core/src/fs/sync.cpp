@@ -39,11 +39,12 @@ std::string path_of(const ScanResult& result, std::uint32_t index) {
 /// into place. A half-written file never appears under the real name, and an
 /// existing destination is replaced atomically.
 bool copy_file_durable(const std::filesystem::path& source, const std::filesystem::path& destination,
-                       bool preserve_timestamps, std::string& error) {
+                       bool preserve_timestamps, SyncIssueCode& code, std::string& detail) {
   std::error_code ec;
   std::filesystem::create_directories(destination.parent_path(), ec);
   if (ec) {
-    error = "无法创建目标目录: " + ec.message();
+    code = SyncIssueCode::CreateTargetDirectoryFailed;
+    detail = ec.message();
     return false;
   }
 
@@ -52,7 +53,8 @@ bool copy_file_durable(const std::filesystem::path& source, const std::filesyste
 
   std::filesystem::copy_file(source, temporary, std::filesystem::copy_options::overwrite_existing, ec);
   if (ec) {
-    error = "复制失败: " + ec.message();
+    code = SyncIssueCode::CopyFailed;
+    detail = ec.message();
     std::filesystem::remove(temporary, ec);
     return false;
   }
@@ -71,20 +73,21 @@ bool copy_file_durable(const std::filesystem::path& source, const std::filesyste
     return true;
   }
 
+  code = SyncIssueCode::ReplaceFailed;
 #ifdef _WIN32
   if (::MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
     return true;
   }
-  error = "替换目标文件失败: " + std::to_string(::GetLastError());
+  detail = std::to_string(::GetLastError());
 #else
-  error = "替换目标文件失败: " + rename_ec.message();
+  detail = rename_ec.message();
 #endif
   std::filesystem::remove(temporary, ec);
   return false;
 }
 
 #ifdef _WIN32
-bool recycle(const std::filesystem::path& target, std::string& error) {
+bool recycle(const std::filesystem::path& target, SyncIssueCode& code, std::string& detail) {
   // SHFileOperation wants a double-null terminated list of absolute paths.
   std::wstring path = std::filesystem::absolute(target).wstring();
   path.push_back(L'\0');
@@ -95,26 +98,33 @@ bool recycle(const std::filesystem::path& target, std::string& error) {
   operation.pFrom = path.c_str();
   operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
 
-  const int code = ::SHFileOperationW(&operation);
-  if (code == 0 && operation.fAnyOperationsAborted == FALSE) {
+  const int result = ::SHFileOperationW(&operation);
+  if (result == 0 && operation.fAnyOperationsAborted == FALSE) {
     return true;
   }
-  error = "移入回收站失败 (code " + std::to_string(code) + ")";
+  code = SyncIssueCode::RecycleFailed;
+  detail = std::to_string(result);
   return false;
 }
 #endif
 
-bool remove_file(const std::filesystem::path& target, bool use_recycle_bin, std::string& error) {
+bool remove_file(const std::filesystem::path& target, bool use_recycle_bin, SyncIssueCode& code,
+                 std::string& detail) {
 #ifdef _WIN32
   if (use_recycle_bin) {
-    return recycle(target, error);
+    return recycle(target, code, detail);
   }
 #else
   (void)use_recycle_bin;
 #endif
   std::error_code ec;
   if (!std::filesystem::remove(target, ec)) {
-    error = ec ? "删除失败: " + ec.message() : "删除失败: 文件不存在";
+    if (ec) {
+      code = SyncIssueCode::DeleteFailed;
+      detail = ec.message();
+    } else {
+      code = SyncIssueCode::DeleteMissing;
+    }
     return false;
   }
   return true;
@@ -126,6 +136,38 @@ bool same_root(const std::filesystem::path& left, const std::filesystem::path& r
 }
 
 }  // namespace
+
+const char* sync_issue_name(SyncIssueCode code) {
+  switch (code) {
+    case SyncIssueCode::None:
+      return "none";
+    case SyncIssueCode::DirectoryNotExpanded:
+      return "directory-not-expanded";
+    case SyncIssueCode::LeftMissingForCopy:
+      return "left-missing-for-copy";
+    case SyncIssueCode::RightMissingForCopy:
+      return "right-missing-for-copy";
+    case SyncIssueCode::LeftMissingForDelete:
+      return "left-missing-for-delete";
+    case SyncIssueCode::RightMissingForDelete:
+      return "right-missing-for-delete";
+    case SyncIssueCode::SameRoots:
+      return "same-roots";
+    case SyncIssueCode::CreateTargetDirectoryFailed:
+      return "create-target-directory-failed";
+    case SyncIssueCode::CopyFailed:
+      return "copy-failed";
+    case SyncIssueCode::ReplaceFailed:
+      return "replace-failed";
+    case SyncIssueCode::RecycleFailed:
+      return "recycle-failed";
+    case SyncIssueCode::DeleteFailed:
+      return "delete-failed";
+    case SyncIssueCode::DeleteMissing:
+      return "delete-missing";
+  }
+  return "unknown";
+}
 
 SyncPlan plan_sync(const ScanResult& result, const std::vector<SyncAction>& marks) {
   SyncPlan plan;
@@ -141,7 +183,7 @@ SyncPlan plan_sync(const ScanResult& result, const std::vector<SyncAction>& mark
     const std::string path = path_of(result, static_cast<std::uint32_t>(i));
 
     if (entry.kind == EntryKind::Directory) {
-      plan.issues.push_back({path, "目录需要先展开为其中的文件"});
+      plan.issues.push_back({path, SyncIssueCode::DirectoryNotExpanded, {}});
       continue;
     }
 
@@ -153,7 +195,7 @@ SyncPlan plan_sync(const ScanResult& result, const std::vector<SyncAction>& mark
     switch (op.action) {
       case SyncAction::CopyToRight:
         if (!entry.hasL) {
-          plan.issues.push_back({path, "左侧不存在，无法复制到右侧"});
+          plan.issues.push_back({path, SyncIssueCode::LeftMissingForCopy, {}});
           continue;
         }
         op.overwrite = entry.hasR;
@@ -165,7 +207,7 @@ SyncPlan plan_sync(const ScanResult& result, const std::vector<SyncAction>& mark
         break;
       case SyncAction::CopyToLeft:
         if (!entry.hasR) {
-          plan.issues.push_back({path, "右侧不存在，无法复制到左侧"});
+          plan.issues.push_back({path, SyncIssueCode::RightMissingForCopy, {}});
           continue;
         }
         op.overwrite = entry.hasL;
@@ -177,14 +219,14 @@ SyncPlan plan_sync(const ScanResult& result, const std::vector<SyncAction>& mark
         break;
       case SyncAction::DeleteLeft:
         if (!entry.hasL) {
-          plan.issues.push_back({path, "左侧不存在，无法删除"});
+          plan.issues.push_back({path, SyncIssueCode::LeftMissingForDelete, {}});
           continue;
         }
         ++plan.deleted;
         break;
       case SyncAction::DeleteRight:
         if (!entry.hasR) {
-          plan.issues.push_back({path, "右侧不存在，无法删除"});
+          plan.issues.push_back({path, SyncIssueCode::RightMissingForDelete, {}});
           continue;
         }
         ++plan.deleted;
@@ -222,20 +264,21 @@ SyncReport execute_sync(const std::filesystem::path& leftRoot,
 
     if (refuse) {
       item.ok = false;
-      item.message = "左右目录相同，已拒绝执行";
+      item.code = SyncIssueCode::SameRoots;
       ++report.failed;
       report.failures.push_back(std::move(item));
       ++done;
       continue;
     }
 
-    std::string error;
+    SyncIssueCode code = SyncIssueCode::None;
+    std::string detail;
     bool ok = false;
 
     switch (op.action) {
       case SyncAction::CopyToRight:
         ok = copy_file_durable(join_utf8(leftRoot, op.relPath), join_utf8(rightRoot, op.relPath),
-                               options.preserveTimestamps, error);
+                               options.preserveTimestamps, code, detail);
         if (ok) {
           if (op.overwrite) {
             ++report.overwritten;
@@ -246,7 +289,7 @@ SyncReport execute_sync(const std::filesystem::path& leftRoot,
         break;
       case SyncAction::CopyToLeft:
         ok = copy_file_durable(join_utf8(rightRoot, op.relPath), join_utf8(leftRoot, op.relPath),
-                               options.preserveTimestamps, error);
+                               options.preserveTimestamps, code, detail);
         if (ok) {
           if (op.overwrite) {
             ++report.overwritten;
@@ -256,13 +299,13 @@ SyncReport execute_sync(const std::filesystem::path& leftRoot,
         }
         break;
       case SyncAction::DeleteLeft:
-        ok = remove_file(join_utf8(leftRoot, op.relPath), options.useRecycleBin, error);
+        ok = remove_file(join_utf8(leftRoot, op.relPath), options.useRecycleBin, code, detail);
         if (ok) {
           ++report.deleted;
         }
         break;
       case SyncAction::DeleteRight:
-        ok = remove_file(join_utf8(rightRoot, op.relPath), options.useRecycleBin, error);
+        ok = remove_file(join_utf8(rightRoot, op.relPath), options.useRecycleBin, code, detail);
         if (ok) {
           ++report.deleted;
         }
@@ -274,7 +317,8 @@ SyncReport execute_sync(const std::filesystem::path& leftRoot,
 
     if (!ok) {
       item.ok = false;
-      item.message = error;
+      item.code = code;
+      item.detail = std::move(detail);
       ++report.failed;
       report.failures.push_back(std::move(item));
     }

@@ -15,6 +15,7 @@
 
 #include <string>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "pack.h"
 
 #include "supercompare/version.hpp"
@@ -27,8 +28,7 @@ namespace {
 QString readPackText(const QString& relative) {
   const QByteArray data = sc::ui::packFile(relative);
   if (data.isEmpty()) {
-    return QStringLiteral("[无法读取 %1]\n\n"
-                          "该文本应随安装包位于 ui-pack/%1，或以回退副本内置于可执行文件。")
+    return sc::i18n::t("about.readFailed")
         .arg(relative);
   }
   return QString::fromUtf8(data);
@@ -50,7 +50,7 @@ QString legalSections(const QStringList& files) {
 
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
   setObjectName(QStringLiteral("aboutDialog"));
-  setWindowTitle(QStringLiteral("关于 SuperCompare"));
+  setWindowTitle(sc::i18n::t("about.title"));
   // Fixed: the content is a handful of short lines, and a resizable About box
   // only invites the user to stretch an empty area.
   setFixedSize(560, 420);
@@ -79,19 +79,19 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
   title->setTextInteractionFlags(Qt::TextSelectableByMouse);
   layout->addWidget(title);
 
-  auto* tagline = new QLabel(QStringLiteral("跨平台的文件与文件夹对比工具"), this);
+  auto* tagline = new QLabel(sc::i18n::t("about.tagline"), this);
   tagline->setObjectName(QStringLiteral("aboutTaglineLabel"));
   tagline->setWordWrap(true);
   layout->addWidget(tagline);
 
   layout->addSpacing(8);
 
-  auto* copyright = new QLabel(QStringLiteral("Copyright 2026 江忠毅 (Jiang Zhongyi)"), this);
+  auto* copyright = new QLabel(sc::i18n::t("about.copyright"), this);
   copyright->setObjectName(QStringLiteral("aboutCopyrightLabel"));
   copyright->setWordWrap(true);
   layout->addWidget(copyright);
 
-  auto* licence = new QLabel(QStringLiteral("基于 Apache License 2.0 授权"), this);
+  auto* licence = new QLabel(sc::i18n::t("about.licence"), this);
   licence->setObjectName(QStringLiteral("aboutLicenseLabel"));
   licence->setWordWrap(true);
   layout->addWidget(licence);
@@ -111,19 +111,19 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
   buttons->setContentsMargins(0, 0, 0, 0);
   buttons->setSpacing(8);
 
-  auto* licenceButton = new QPushButton(QStringLiteral("查看许可证"), this);
+  auto* licenceButton = new QPushButton(sc::i18n::t("about.licence.button"), this);
   licenceButton->setObjectName(QStringLiteral("viewLicenseButton"));
-  licenceButton->setToolTip(QStringLiteral("查看嵌入的 Apache License 2.0 全文"));
+  licenceButton->setToolTip(sc::i18n::t("about.licence.tooltip"));
   buttons->addWidget(licenceButton);
 
-  auto* thirdPartyButton = new QPushButton(QStringLiteral("第三方声明"), this);
+  auto* thirdPartyButton = new QPushButton(sc::i18n::t("about.thirdParty.button"), this);
   thirdPartyButton->setObjectName(QStringLiteral("viewThirdPartyButton"));
-  thirdPartyButton->setToolTip(QStringLiteral("查看归属声明与第三方组件清单"));
+  thirdPartyButton->setToolTip(sc::i18n::t("about.thirdParty.tooltip"));
   buttons->addWidget(thirdPartyButton);
 
   buttons->addStretch(1);
 
-  auto* closeButton = new QPushButton(QStringLiteral("关闭"), this);
+  auto* closeButton = new QPushButton(sc::i18n::t("common.close"), this);
   closeButton->setObjectName(QStringLiteral("aboutCloseButton"));
   closeButton->setProperty("accent", true);
   closeButton->setDefault(true);
@@ -135,7 +135,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     showLegalText(QStringLiteral("Apache License 2.0"), {QStringLiteral("legal/LICENSE")});
   });
   connect(thirdPartyButton, &QPushButton::clicked, this, [this]() {
-    showLegalText(QStringLiteral("第三方声明"),
+    showLegalText(sc::i18n::t("about.thirdParty.button"),
                   {QStringLiteral("legal/NOTICE"),
                    QStringLiteral("legal/THIRD_PARTY_NOTICES.md")});
   });
@@ -154,7 +154,7 @@ void AboutDialog::showLegalText(const QString& title, const QStringList& resourc
   layout->setSpacing(8);
 
   auto* header = new QLabel(
-      QStringLiteral("以下文本已嵌入程序本身，可随可执行文件一起分发。"), &viewer);
+      sc::i18n::t("about.embeddedNote"), &viewer);
   header->setProperty("dim", true);
   layout->addWidget(header);
 
@@ -173,7 +173,7 @@ void AboutDialog::showLegalText(const QString& title, const QStringList& resourc
   auto* row = new QHBoxLayout();
   row->setContentsMargins(0, 0, 0, 0);
   row->addStretch(1);
-  auto* close = new QPushButton(QStringLiteral("关闭"), &viewer);
+  auto* close = new QPushButton(sc::i18n::t("common.close"), &viewer);
   close->setObjectName(QStringLiteral("legalViewerCloseButton"));
   close->setProperty("accent", true);
   close->setDefault(true);

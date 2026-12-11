@@ -12,7 +12,9 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
+#include "supercompare/i18n/language_manager.hpp"
 #include "theme.h"
+
 
 namespace sc::shortcuts {
 namespace {
@@ -81,53 +83,51 @@ QString keysText(Id id) {
 }
 
 QString actionText(Id id) {
-  const QVector<Row>& table = rows();
-  for (const Row& row : table) {
-    if (row.id == id) return row.action;
+  for (const Row& row : rows()) {
+    if (row.id == id) return sc::i18n::t(row.key);
   }
   return QString();
 }
 
 const QVector<Row>& rows() {
   static const QVector<Row> table = {
-      {Id::NewComparison, Group::File, QStringLiteral("新建对比（选择两个文件夹）")},
-      {Id::History, Group::File, QStringLiteral("显示历史对比")},
-      {Id::CloseWindow, Group::File, QStringLiteral("关闭当前页签；只剩文件夹对比时关闭窗口")},
-      {Id::NextTab, Group::File, QStringLiteral("下一个页签")},
-      {Id::PreviousTab, Group::File, QStringLiteral("上一个页签")},
+      {Id::NewComparison, Group::File, "shortcuts.action.new"},
+      {Id::History, Group::File, "shortcuts.action.history"},
+      {Id::CloseWindow, Group::File, "shortcuts.action.close"},
+      {Id::NextTab, Group::File, "shortcuts.action.nextTab"},
+      {Id::PreviousTab, Group::File, "shortcuts.action.previousTab"},
 
-      {Id::Refresh, Group::Compare, QStringLiteral("重新对比")},
-      {Id::SwapPaths, Group::Compare, QStringLiteral("交换左右文件夹")},
-      {Id::NextDifference, Group::Compare, QStringLiteral("选中下一处差异")},
-      {Id::FocusIgnoreRules, Group::Compare, QStringLiteral("聚焦忽略规则输入框")},
-      {Id::ClearStatus, Group::Compare, QStringLiteral("清除状态提示")},
+      {Id::Refresh, Group::Compare, "shortcuts.action.refresh"},
+      {Id::SwapPaths, Group::Compare, "shortcuts.action.swap"},
+      {Id::NextDifference, Group::Compare, "shortcuts.action.nextDifference"},
+      {Id::FocusIgnoreRules, Group::Compare, "shortcuts.action.focusIgnore"},
+      {Id::ClearStatus, Group::Compare, "shortcuts.action.clearStatus"},
 
-      {Id::CopyToRight, Group::Sync, QStringLiteral("复制到右侧")},
-      {Id::CopyToLeft, Group::Sync, QStringLiteral("复制到左侧")},
-      {Id::ToggleMark, Group::Sync, QStringLiteral("切换标记：无 → 建议方向 → 无")},
-      {Id::ClearMarks, Group::Sync, QStringLiteral("清除标记")},
+      {Id::CopyToRight, Group::Sync, "shortcuts.action.copyRight"},
+      {Id::CopyToLeft, Group::Sync, "shortcuts.action.copyLeft"},
+      {Id::ToggleMark, Group::Sync, "shortcuts.action.toggleMark"},
+      {Id::ClearMarks, Group::Sync, "shortcuts.action.clearMarks"},
 
-      {Id::DetailNext, Group::Detail, QStringLiteral("下一处差异")},
-      {Id::DetailPrevious, Group::Detail, QStringLiteral("上一处差异")},
+      {Id::DetailNext, Group::Detail, "shortcuts.action.detailNext"},
+      {Id::DetailPrevious, Group::Detail, "shortcuts.action.detailPrevious"},
   };
   return table;
 }
 
-const QVector<QPair<Group, QString>>& groups() {
-  static const QVector<QPair<Group, QString>> table = {
-      {Group::File, QStringLiteral("文件")},
-      {Group::Compare, QStringLiteral("对比")},
-      {Group::Sync, QStringLiteral("同步")},
-      {Group::Detail, QStringLiteral("详细窗口")},
+QVector<QPair<Group, QString>> groups() {
+  return {
+      {Group::File, sc::i18n::t("shortcuts.group.file")},
+      {Group::Compare, sc::i18n::t("shortcuts.group.compare")},
+      {Group::Sync, sc::i18n::t("shortcuts.group.sync")},
+      {Group::Detail, sc::i18n::t("shortcuts.group.detail")},
   };
-  return table;
 }
 
 }  // namespace sc::shortcuts
 
 ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   setObjectName(QStringLiteral("shortcutsDialog"));
-  setWindowTitle(QStringLiteral("快捷键"));
+  setWindowTitle(sc::i18n::t("shortcuts.title"));
   setMinimumSize(560, 620);
   resize(660, 720);
 
@@ -139,7 +139,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   table->setObjectName(QStringLiteral("shortcutsTable"));
   table->setColumnCount(2);
   table->setHorizontalHeaderLabels(
-      {QStringLiteral("按键"), QStringLiteral("动作")});
+      {sc::i18n::t("shortcuts.column.key"), sc::i18n::t("shortcuts.column.action")});
   table->verticalHeader()->setVisible(false);
   table->setShowGrid(false);
   table->setWordWrap(false);
@@ -182,7 +182,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
       keysFont.setPixelSize(sc::ui::tokens::kMonoFontPx);
       keys->setFont(keysFont);
       keys->setFlags(Qt::ItemIsEnabled);
-      auto* action = new QTableWidgetItem(entry.action);
+      auto* action = new QTableWidgetItem(sc::shortcuts::actionText(entry.id));
       action->setFlags(Qt::ItemIsEnabled);
       table->setItem(rowCount, 0, keys);
       table->setItem(rowCount, 1, action);
@@ -194,7 +194,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   // The F1 binding has no row of its own (the table has no help section); it is
   // worth mentioning because this window is otherwise hard to find again.
   auto* hint = new QLabel(
-      QStringLiteral("按 %1 可随时打开此窗口。").arg(sc::shortcuts::keysText(
+      sc::i18n::t("shortcuts.hint").arg(sc::shortcuts::keysText(
           sc::shortcuts::Id::ShowShortcuts)),
       this);
   hint->setProperty("dim", true);
@@ -203,7 +203,7 @@ ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   auto* buttons = new QHBoxLayout();
   buttons->setContentsMargins(0, 0, 0, 0);
   buttons->addStretch(1);
-  auto* closeButton = new QPushButton(QStringLiteral("关闭"), this);
+  auto* closeButton = new QPushButton(sc::i18n::t("common.close"), this);
   closeButton->setObjectName(QStringLiteral("shortcutsCloseButton"));
   closeButton->setProperty("accent", true);
   closeButton->setDefault(true);

@@ -43,12 +43,12 @@ enum class Id {
 /// Table sections, in display order.
 enum class Group { File, Compare, Sync, Detail };
 
-/// One row of the shortcuts table. The key text is derived from `key(id)`, so a
-/// row and its binding cannot disagree.
+/// One row of the shortcuts table. `key` is the language pack key, so the text
+/// follows a language switch instead of being frozen at table construction.
 struct Row {
   Id id;
   Group group;
-  QString action;
+  const char* key;
 };
 
 /// The shortcut of one action. Empty for actions without a binding.
@@ -58,14 +58,16 @@ QKeySequence key(Id id);
 /// would read poorly (Alt+→ instead of Alt+Right).
 QString keysText(Id id);
 
-/// The user-visible description of one action.
+/// The user-visible description of one action, in the current language.
 QString actionText(Id id);
 
 /// The complete table in display order.
 const QVector<Row>& rows();
 
-/// Display order of the groups, with their headings.
-const QVector<QPair<Group, QString>>& groups();
+/// Display order of the groups, with their headings in the current language.
+/// Returned by value because the headings are looked up on every call — the
+/// shortcuts window is built once per open, not once per session.
+QVector<QPair<Group, QString>> groups();
 
 }  // namespace sc::shortcuts
 
